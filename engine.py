@@ -83,7 +83,6 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=2000, volume_multi
     prior = thirty[(thirty.index.date == t.date()) & (thirty.index + pd.Timedelta(minutes=30) <= t)]
     if prior.empty:
         return None
-    ref = prior.iloc[-1]
     avg = float(five.iloc[-21:-1]["volume"].mean())
     ratio = float(cur["volume"] / avg) if avg > 0 else 0
     if ratio < volume_multiple:
@@ -92,15 +91,24 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=2000, volume_multi
     prev_day_close, today_open = previous_day_and_today_open(minute_df, t.date())
     if prev_day_close is None or today_open is None:
         return None
-    above = (ref["open"] > ref["ema9"] and ref["close"] > ref["ema9"] and
-             ref["open"] > ref["vwap_open"] and ref["close"] > ref["vwap_close"] and
-             ref["close"] > prev_day_close and ref["close"] > today_open)
-    below = (ref["open"] < ref["ema9"] and ref["close"] < ref["ema9"] and
-             ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"] and
-             ref["close"] < prev_day_close and ref["close"] < today_open)
-    if above and close > float(ref["high"]) and prev_close <= float(ref["high"]):
+    ref = None
+    setup_side = None
+    for _, candidate in prior.iterrows():
+        above = (candidate["open"] > candidate["ema9"] and candidate["close"] > candidate["ema9"] and
+                 candidate["open"] > candidate["vwap_open"] and candidate["close"] > candidate["vwap_close"] and
+                 candidate["close"] > prev_day_close and candidate["close"] > today_open)
+        below = (candidate["open"] < candidate["ema9"] and candidate["close"] < candidate["ema9"] and
+                 candidate["open"] < candidate["vwap_open"] and candidate["close"] < candidate["vwap_close"] and
+                 candidate["close"] < prev_day_close and candidate["close"] < today_open)
+        if above or below:
+            ref = candidate
+            setup_side = "BUY" if above else "SELL"
+            break
+    if ref is None:
+        return None
+    if setup_side == "BUY" and close > float(ref["high"]) and prev_close <= float(ref["high"]):
         side = "BUY"
-    elif below and close < float(ref["low"]) and prev_close >= float(ref["low"]):
+    elif setup_side == "SELL" and close < float(ref["low"]) and prev_close >= float(ref["low"]):
         side = "SELL"
     else:
         return None
