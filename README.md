@@ -6,11 +6,13 @@ Streamlit dashboard for NSE stocks and cash indices. It is signal-only: it does 
 - Each completed 30-minute candle supplies the reference high and low.
 - BUY filter: that 30-minute candle's open and close are both above its 9-period EMA and session VWAP.
 - SELL filter: that 30-minute candle's open and close are both below its 9-period EMA and session VWAP.
+- Additional BUY filter: the 30-minute candle close must also be above both the previous trading day close and the current day open.
+- Additional SELL filter: the 30-minute candle close must also be below both the previous trading day close and the current day open.
 - Entry: a later completed 5-minute candle must close beyond the reference 30-minute high (BUY) or low (SELL).
 - Volume: breakout 5-minute candle volume must be at least 1.5x the average of the previous 20 completed 5-minute candles.
 - Stop: latest confirmed 5-minute swing low for BUY or swing high for SELL. Swing pivots require two later completed 5-minute candles for confirmation.
 - Target: 2R.
-- Stocks: quantity is sized so planned price risk is at most ₹1,000 (before fees/slippage).
+- Stocks: quantity is sized so planned price risk is at most ₹2,000 (before fees/slippage).
 - Indices: results are shown in index points using one index unit; no option contracts are involved.
 
 ## Backtest
