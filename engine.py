@@ -31,7 +31,7 @@ def resample_candles(minute_df):
     thirty_agg = dict(agg)
     thirty_agg["vwap_open"] = "first"
     thirty_agg["vwap_close"] = "last"
-    df["vwap_open"] = df["session_vwap"]
+    df["vwap_open"] = df.groupby(session)["session_vwap"].shift(1).fillna(df["session_vwap"])
     df["vwap_close"] = df["session_vwap"]
     thirty = df.resample("30min", origin="start_day", offset="15min", label="left", closed="left").agg(thirty_agg).dropna()
     return five, thirty
