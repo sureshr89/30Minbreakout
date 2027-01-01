@@ -1,5 +1,6 @@
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 import streamlit as st
 import pandas as pd
 import streamlit.components.v1 as components
@@ -91,7 +92,7 @@ if st.button("↻ Refresh all indices now",type="primary") or time.time()-st.ses
                 except Exception as fe: errors.append(f"{symbol} futures: {fe}")
             analysis.update({"expiry":expiry,"chain":chain,"spot_df":spot_df,
                              "futures_price":fut_price,"futures_change":fut_change,"futures_symbol":fut_name,
-                             "updated":datetime.now().strftime("%H:%M:%S")})
+                             "updated":datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%H:%M:%S")})
             st.session_state.opt_results[symbol]=analysis
             sig=analysis["signal"]
             if sig!="WAIT" and st.session_state.opt_last_signal.get(symbol)!=sig:
