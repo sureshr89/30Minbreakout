@@ -127,7 +127,14 @@ for symbol in selected:
     cols[2].metric("PCR (OI)",f'{a["pcr"]:.2f}')
     cols[3].metric("SUPPORT (PE OI)",f'{a["support"]:,.0f}')
     cols[4].metric("RESISTANCE (CE OI)",f'{a["resistance"]:,.0f}')
-    st.markdown(f'<div class="signalbox"><h3>{a["signal"]}</h3><b>What OI + price suggest:</b> {a["oi_read"]}<br/><b>Signal basis:</b> {a["why"]}<br/><b>Spot VWAP:</b> {a["vwap"]:,.2f} &nbsp; | &nbsp; <b>Near-ATM CE OI change:</b> {a["near_ce_change"]:,.0f} &nbsp; | &nbsp; <b>Near-ATM PE OI change:</b> {a["near_pe_change"]:,.0f}<br/><small>Updated {a["updated"]}. This is a rule-based indication, not a guaranteed trade.</small></div>',unsafe_allow_html=True)
+    vwap_text=f'{a["vwap"]:,.2f}' if a.get("vwap") is not None else "Unavailable (index volume not supplied)"
+    st.markdown(f'<div class="signalbox"><h3>{a["signal"]}</h3><b>Market trend:</b> {a.get("trend","Unknown")} &nbsp; | &nbsp; <b>Filter score:</b> Bull {a.get("bull_score",0)}/6 · Bear {a.get("bear_score",0)}/6<br/><b>What OI + price suggest:</b> {a["oi_read"]}<br/><b>Signal basis:</b> {a["why"]}<br/><b>Spot VWAP:</b> {vwap_text} &nbsp; | &nbsp; <b>Near-ATM CE OI Δ:</b> {a["near_ce_change"]:,.0f} &nbsp; | &nbsp; <b>Near-ATM PE OI Δ:</b> {a["near_pe_change"]:,.0f}<br/><small>Updated {a["updated"]}. Filter score is confluence, not a statistical win probability.</small></div>',unsafe_allow_html=True)
+    st.markdown("**Trade plan — underlying index levels (not option premium)**")
+    level_cols=st.columns(5)
+    level_values=[("Entry trigger",a.get("entry_level")),("Stop-loss",a.get("stop_level")),("Target 1",a.get("target1_level")),("Target 2",a.get("target2_level")),("ATR (5m)",a.get("atr"))]
+    for col,(label,value) in zip(level_cols,level_values):
+        col.metric(label,f"{value:,.2f}" if value is not None else "—")
+    st.caption("Entry is a spot-index breakout trigger. Select the corresponding liquid CE/PE contract separately and verify its live premium, bid/ask spread and risk before entry. If levels show —, the setup is not confirmed.")
     chain=a["chain"]
     spot=a["spot"] or float(chain["Strike"].median())
     view=chain[(chain["Strike"]>=spot-1500)&(chain["Strike"]<=spot+1500)].copy()
@@ -141,4 +148,4 @@ for symbol in selected:
         st.session_state["new_alert_"+symbol]=False
 
 for err in st.session_state.get("opt_errors",[]): st.warning(err)
-st.caption("Support/resistance use highest strike-wise PE/CE open interest in the returned expiry. OI change is calculated against previous-day OI. Intraday OI build-up classification uses nearby aggregate OI changes and spot candle direction; interpret as context, not certainty. Data availability, entitlement and API latency depend on Dhan.")
+st.caption("Signal filters combine 5-minute EMA trend, recent range breakout, VWAP when volume exists, option-chain PCR, nearby OI change and option volume. OI change is versus previous-day OI—not live intraday OI build-up. Support/resistance are highest-OI strikes, not guaranteed reversal points. Entry/SL/targets are underlying index levels, not option premiums. Historical/live data, entitlements and API latency depend on Dhan.")
