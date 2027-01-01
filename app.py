@@ -94,7 +94,8 @@ st.caption("Auto-refreshes every 1 minute · Data source: Dhan")
 
 # NSE cash-stock breadth is cached for five minutes to avoid repeatedly
 # requesting 50 symbols from Dhan on every one-minute page refresh.
-if "nse_breadth_at" not in st.session_state or time.time() - st.session_state.get("nse_breadth_at", 0) >= 300:
+breadth_cache_seconds = 60 if st.session_state.get("nse_breadth_errors") else 300
+if "nse_breadth_at" not in st.session_state or time.time() - st.session_state.get("nse_breadth_at", 0) >= breadth_cache_seconds:
     try:
         if "dhan" not in locals():
             dhan = connect()
