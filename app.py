@@ -302,6 +302,12 @@ def show_level_set(title, levels):
         state_cols[1].metric("SELL status", levels.get("sell_state", "WAITING"))
     if not levels or not any(levels.get(k) is not None for k in ["buy_above","sell_below"]):
         st.warning((levels or {}).get("reason", "Levels not clear from current price structure."))
+        if levels:
+            st.markdown("**Why levels are withheld**")
+            st.caption("BUY: " + str(levels.get("buy_reason") or "No nearby BUY structure found."))
+            st.caption("SELL: " + str(levels.get("sell_reason") or "No nearby SELL structure found."))
+            if levels.get("atr") is not None:
+                st.caption(f'5m ATR: {levels["atr"]:,.2f} · Maximum structural stop: 1.00 ATR')
         return
     cols = st.columns(3)
     cols[0].metric("BUY ABOVE", f'{levels["buy_above"]:,.2f}' if levels.get("buy_above") is not None else "Not clear")
