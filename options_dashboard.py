@@ -425,11 +425,13 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         if buy_risk <= 0: buy_blockers.append("structural stop is not valid")
         if buy_target is None: buy_blockers.append(f"next upside level is too close or too far; need at least {min_buy_room:.2f} points of room")
         if not vol_support: buy_blockers.append("latest volume is below 0.80x its 20-bar average")
-        if buy_target is not None and buy_risk > 0 and vol_support:
+        if buy_risk > 0 and vol_support:
             result.update({"buy_above": buy_trigger, "buy_sl": buy_stop, "buy_target": buy_target})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["buy_reason"] = ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + f"; volume {vr:.2f}x" if vr is not None else ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + "; volume baseline unavailable"
             result["buy_reason"] += f"; {oi_text}; target is next 5m swing high only."
+            if buy_target is None:
+                result["buy_reason"] += "; target not clear yet — entry and stop shown, wait for target confirmation before trading."
         else:
             result["buy_reason"] = "BUY levels withheld: " + "; ".join(buy_blockers or ["confirmation incomplete"])
     else:
@@ -450,11 +452,13 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         if sell_risk <= 0: sell_blockers.append("structural stop is not valid")
         if sell_target is None: sell_blockers.append(f"next downside level is too close or too far; need at least {min_sell_room:.2f} points of room")
         if not vol_support: sell_blockers.append("latest volume is below 0.80x its 20-bar average")
-        if sell_target is not None and sell_risk > 0 and vol_support:
+        if sell_risk > 0 and vol_support:
             result.update({"sell_below": sell_trigger, "sell_sl": sell_stop, "sell_target": sell_target})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["sell_reason"] = ("LH/LL structure present" if falling_structure else "LH/LL structure not confirmed") + (f"; volume {vr:.2f}x" if vr is not None else "; volume baseline unavailable")
             result["sell_reason"] += f"; {oi_text}; target is next 5m swing low only."
+            if sell_target is None:
+                result["sell_reason"] += "; target not clear yet — entry and stop shown, wait for target confirmation before trading."
         else:
             result["sell_reason"] = "SELL levels withheld: " + "; ".join(sell_blockers or ["confirmation incomplete"])
     else:
