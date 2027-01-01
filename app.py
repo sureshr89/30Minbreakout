@@ -16,7 +16,7 @@ st.markdown("""
 </style>""", unsafe_allow_html=True)
 st.title("📈 BREAKOUT PRO")
 st.caption("DHANHQ · NSE STOCK & INDEX SCANNER · SIGNAL ONLY — NO ORDERS")
-STRATEGY_VERSION = "v5-first-qualified-30m-nifty-aligned-risk2000"
+STRATEGY_VERSION = "v6-live-nifty-alignment"
 if st.session_state.get("bt_strategy_version") != STRATEGY_VERSION:
     for key in ("bt_trades", "bt_errors", "bt_period"):
         st.session_state.pop(key, None)
@@ -138,17 +138,33 @@ with tab_live:
     if "signals" not in st.session_state: st.session_state["signals"] = {}
     if st.button("↻ Scan now",type="primary") or time.time()-st.session_state.get("last_scan_epoch",0)>refresh:
         errors=[]; progress=st.progress(0)
-        for i,row in enumerate(watch.to_dict("records")):
+        rows=watch.to_dict("records")
+        live_candles={}
+        for i,row in enumerate(rows):
             try:
-                candles=fetch_minutes(dhan,row,lookback_days=5)
-                signal=make_signal(str(row["symbol"]),str(row["kind"]),candles,
-                    lot_size=int(row["lot_size"]),risk_cap=float(risk_cap),volume_multiple=float(vol_mult))
-                if signal:
-                    key=signal.symbol+signal.side+signal.signal_time.isoformat()
-                    st.session_state["signals"][key]=signal
-            except Exception as e: errors.append(str(row["symbol"])+": "+str(e))
-            progress.progress((i+1)/max(1,len(watch)))
+                live_candles[str(row["symbol"]).upper()]=fetch_minutes(dhan,row,lookback_days=5)
+            except Exception as e:
+                errors.append(str(row["symbol"])+": "+str(e))
+            progress.progress((i+1)/max(1,len(rows)))
             time.sleep(0.2)
+        nifty_live=live_candles.get("NIFTY")
+        if nifty_live is None or nifty_live.empty:
+            errors.append("NIFTY benchmark candles unavailable; stock and non-NIFTY index signals are blocked by the direction filter.")
+        else:
+            for i,row in enumerate(rows):
+                symbol=str(row["symbol"])
+                candles=live_candles.get(symbol.upper())
+                if candles is None or candles.empty:
+                    continue
+                try:
+                    signal=make_signal(symbol,str(row["kind"]),candles,
+                        lot_size=int(row["lot_size"]),risk_cap=float(risk_cap),
+                        volume_multiple=float(vol_mult),nifty_df=nifty_live)
+                    if signal:
+                        key=signal.symbol+signal.side+signal.signal_time.isoformat()
+                        st.session_state["signals"][key]=signal
+                except Exception as e: errors.append(symbol+": "+str(e))
+                progress.progress((len(rows)+i+1)/max(1,2*len(rows)))
         progress.empty(); st.session_state["last_scan_epoch"]=time.time()
         st.session_state["last_scan"]=datetime.now().strftime("%H:%M:%S")
         st.session_state["scan_errors"]=errors
