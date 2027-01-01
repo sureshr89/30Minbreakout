@@ -1,5 +1,6 @@
 """NIFTY 50 stock scanner using Dhan candles and available stock-futures OI."""
 import pandas as pd
+import time
 from dhan_client import fetch_minutes
 from options_dashboard import prepare_historical_swing_levels, resolve_near_future
 
@@ -147,8 +148,22 @@ def scan_open_close_breadth(dhan):
             errors.append(f"{symbol}: not found in Dhan NSE equity master")
             continue
         try:
-            candles = fetch_minutes(dhan, row, lookback_days=7)
-            if candles.empty:
+            # Dhan applies per-user request limits. Space requests and retry
+            # rate-limit responses with backoff instead of firing 50 calls at once.
+            time.sleep(0.5)
+            candles = None
+            for attempt in range(4):
+                try:
+                    candles = fetch_minutes(dhan, row, lookback_days=7)
+                    break
+                except RuntimeError as request_error:
+                    message = str(request_error)
+                    if "DH-904" not in message and "Rate_Limit" not in message:
+                        raise
+                    if attempt == 3:
+                        raise
+                    time.sleep(2 ** (attempt + 1))
+            if candles is None or candles.empty:
                 raise RuntimeError("No OHLCV candles")
             today = pd.Timestamp.now(tz="Asia/Kolkata").date()
             today_candles = candles[candles.index.date == today]
