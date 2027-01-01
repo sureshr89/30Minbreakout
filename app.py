@@ -197,7 +197,7 @@ def build_credit_strategy(legs):
         short = next((x for x in legs if x["side"] == side and x["role"] == "short"), None)
         hedge = next((x for x in legs if x["side"] == side and x["role"] == "hedge"), None)
         if short and hedge: widths.append(abs(short["strike"] - hedge["strike"]))
-    if credit <= 0 or not widths: return None
+    if credit <= 0 or not widths or credit >= max(widths): return None
     ce = next((x for x in legs if x["side"] == "CE" and x["role"] == "short"), None)
     pe = next((x for x in legs if x["side"] == "PE" and x["role"] == "short"), None)
     return {"net_credit": credit, "max_profit": credit, "max_loss": max(0.0, max(widths) - credit), "upper_be": ce["strike"] + credit if ce else None, "lower_be": pe["strike"] - credit if pe else None}
