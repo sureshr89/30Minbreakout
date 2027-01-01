@@ -26,9 +26,30 @@ def get_expiries(dhan, cfg):
     return expiries
 
 def get_chain(dhan, cfg, expiry):
-    r = dhan.option_chain(under_security_id=cfg["id"], under_exchange_segment=cfg["segment"], expiry=expiry)
+    # Dhan documents a minimum 3-second interval for option-chain requests.
+    # Retry once for transient provider failures, without hiding the raw response.
+    import time
+    r = None
+    for attempt in range(2):
+        r = dhan.option_chain(
+            under_security_id=cfg["id"],
+            under_exchange_segment=cfg["segment"],
+            expiry=expiry,
+        )
+        if isinstance(r, dict) and r.get("status") == "success":
+            break
+        if attempt == 0:
+            time.sleep(3.2)
     if not isinstance(r, dict) or r.get("status") != "success":
-        raise RuntimeError(f"Option-chain API error: {r}")
+        remarks = r.get("remarks") if isinstance(r, dict) else None
+        detail = (remarks or {}).get("error_message") if isinstance(remarks, dict) else None
+        raise RuntimeError(
+            "Dhan option-chain request failed after one retry. "
+            f"Underlying security ID={cfg['id']}, segment={cfg['segment']}, expiry={expiry}. "
+            "Check that the Dhan Data API subscription is active and the access token was "
+            "generated within the last 24 hours. If both are valid, this may be a Dhan-side "
+            f"API rejection/outage. Provider response: {r}"
+        )
     data = r.get("data") or {}
     oc = data.get("oc") or {}
     rows = []
