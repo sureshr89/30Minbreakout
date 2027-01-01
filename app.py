@@ -107,7 +107,18 @@ st.markdown("""
   0%, 100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 12px rgba(34,197,94,.16); }
   50% { box-shadow: 0 0 0 2px rgba(34,197,94,.95), 0 0 23px rgba(34,197,94,.55); }
 }
-.market-index-card { border:1px solid #344760; border-radius:13px; padding:13px 14px; min-height:132px; background:linear-gradient(145deg,#14243a,#101b2b); }
+.market-index-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+.market-index-card { border:1px solid #344760; border-radius:12px; padding:11px 12px; min-height:112px; background:linear-gradient(145deg,#14243a,#101b2b); min-width:0; }
+@media (max-width: 700px) {
+  .block-container { padding:.55rem .55rem 1.5rem !important; }
+  h1 { font-size:1.55rem !important; }
+  .market-index-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+  .market-index-card { padding:9px 8px; min-height:94px; border-radius:10px; }
+  .market-index-name { font-size:.68rem; letter-spacing:.03em; }
+  .market-index-price { font-size:1.05rem; margin:5px 0 3px; }
+  .market-index-state,.market-index-mixed,.market-index-neutral { font-size:.62rem; }
+  .market-index-meta { font-size:.59rem; line-height:1.35; }
+}
 .market-index-card.green { border-color:#22c55e; animation:marketGreenBlink 1.35s infinite; }
 .market-index-card.mixed { border-color:#eab308; box-shadow:0 0 12px rgba(234,179,8,.22); }
 .market-index-mixed { color:#eab308; font-size:.72rem; font-weight:800; }
@@ -120,34 +131,30 @@ st.markdown("""
 """, unsafe_allow_html=True)
 st.markdown("### MARKET OVERVIEW")
 card_data = st.session_state.get("market_cards_data", {})
-card_cols = st.columns(5)
-for col, label in zip(card_cols, ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]):
+card_html = []
+for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]:
     item = card_data.get(label, {})
-    with col:
-        if item.get("error"):
-            st.markdown(
-                f'<div class="market-index-card"><div class="market-index-name">{label}</div>'
-                f'<div class="market-index-neutral">DATA UNAVAILABLE</div>'
-                f'<div class="market-index-meta">{item["error"][:150]}</div></div>',
-                unsafe_allow_html=True)
-        else:
-            above_open = item["price"] > item["today_open"]
-            above_previous_close = item["price"] > item["previous_close"]
-            green = above_open and above_previous_close
-            mixed = above_open != above_previous_close
-            css = "green" if green else ("mixed" if mixed else "")
-            state = ("▲ ABOVE OPEN + PREVIOUS CLOSE" if green else
-                     "◆ MIXED — ABOVE ONE REFERENCE" if mixed else
-                     "BELOW BOTH REFERENCES")
-            state_class = ("market-index-state" if green else
-                           "market-index-mixed" if mixed else "market-index-neutral")
-            st.markdown(
-                f'<div class="market-index-card {css}"><div class="market-index-name">{label}</div>'
-                f'<div class="market-index-price">{item["price"]:,.2f}</div>'
-                f'<div class="{state_class}">{state}</div>'
-                f'<div class="market-index-meta">Open: {item["today_open"]:,.2f}<br>'
-                f'Prev close: {item["previous_close"]:,.2f}</div></div>',
-                unsafe_allow_html=True)
+    if item.get("error"):
+        card_html.append(
+            f'<div class="market-index-card"><div class="market-index-name">{label}</div>'
+            f'<div class="market-index-neutral">DATA UNAVAILABLE</div></div>')
+    else:
+        above_open = item["price"] > item["today_open"]
+        above_previous_close = item["price"] > item["previous_close"]
+        green = above_open and above_previous_close
+        mixed = above_open != above_previous_close
+        css = "green" if green else ("mixed" if mixed else "")
+        state = ("▲ ABOVE BOTH" if green else
+                 "◆ MIXED" if mixed else
+                 "BELOW BOTH")
+        state_class = ("market-index-state" if green else
+                       "market-index-mixed" if mixed else "market-index-neutral")
+        card_html.append(
+            f'<div class="market-index-card {css}"><div class="market-index-name">{label}</div>'
+            f'<div class="market-index-price">{item["price"]:,.2f}</div>'
+            f'<div class="{state_class}">{state}</div>'
+            f'<div class="market-index-meta">Open {item["today_open"]:,.2f} · Prev {item["previous_close"]:,.2f}</div></div>')
+st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 if st.session_state.get("market_cards_error"):
     st.caption("Index card refresh issue: " + st.session_state.market_cards_error)
 
