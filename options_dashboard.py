@@ -449,10 +449,18 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     if upper:
         swing_i, swing = min(upper, key=lambda item: item[1])
         buy_trigger = swing + max(0.05 * atr, 0.5)
-        prior_lows = [v for i, v in swing_lows if i < swing_i and v < buy_trigger]
-        structural_low = max(prior_lows[-3:]) if prior_lows else float(bars["low"].tail(5).min())
-        buy_stop = structural_low - max(0.03 * atr, 0.5)
-        buy_risk = buy_trigger - buy_stop
+        # Anchor the stop to the nearest recent completed 5m swing low.
+        # Older session pivots can create an unnecessarily wide stop and hide
+        # an otherwise useful nearby breakout level.
+        recent_prior_lows = [v for i, v in swing_lows
+                             if max(0, swing_i - 12) <= i < swing_i and v < buy_trigger]
+        if recent_prior_lows:
+            structural_low = max(recent_prior_lows)
+        else:
+            local_lows = bars["low"].iloc[max(0, swing_i - 8):swing_i]
+            structural_low = float(local_lows.max()) if not local_lows.empty else None
+        buy_stop = (structural_low - max(0.03 * atr, 0.5)) if structural_low is not None else None
+        buy_risk = buy_trigger - buy_stop if buy_stop is not None else float("inf")
         targets = [v for _, v in swing_highs if v > buy_trigger]
         # A nearby OI wall is not automatically a usable target. Require enough
         # room to cover at least the structural risk and a meaningful fraction of ATR.
@@ -485,10 +493,16 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     if lower:
         swing_i, swing = max(lower, key=lambda item: item[1])
         sell_trigger = swing - max(0.05 * atr, 0.5)
-        prior_highs = [v for i, v in swing_highs if i < swing_i and v > sell_trigger]
-        structural_high = min(prior_highs[-3:]) if prior_highs else float(bars["high"].tail(5).max())
-        sell_stop = structural_high + max(0.03 * atr, 0.5)
-        sell_risk = sell_stop - sell_trigger
+        # Mirror the BUY logic: use the nearest recent completed 5m swing high.
+        recent_prior_highs = [v for i, v in swing_highs
+                              if max(0, swing_i - 12) <= i < swing_i and v > sell_trigger]
+        if recent_prior_highs:
+            structural_high = min(recent_prior_highs)
+        else:
+            local_highs = bars["high"].iloc[max(0, swing_i - 8):swing_i]
+            structural_high = float(local_highs.min()) if not local_highs.empty else None
+        sell_stop = (structural_high + max(0.03 * atr, 0.5)) if structural_high is not None else None
+        sell_risk = sell_stop - sell_trigger if sell_stop is not None else float("inf")
         targets = [v for _, v in swing_lows if v < sell_trigger]
         min_sell_room = max(0.75 * atr, sell_risk) if sell_risk > 0 else 0.75 * atr
         usable_targets = [v for v in targets if min_sell_room <= sell_trigger - v <= max_gap]
