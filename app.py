@@ -189,21 +189,15 @@ def refresh_nifty():
                          "futures_error":future_error,
                          "updated":datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST")})
         previous_result = st.session_state.get("nifty360_result")
-        def level_signature(data):
+        def triggered_signature(data):
             if not data:
-                return None
-            spot_set = data.get("spot_levels") or {}
-            future_set = data.get("future_levels") or {}
-            keys = ("buy_above", "buy_sl", "buy_target", "sell_below", "sell_sl", "sell_target")
-            return tuple(spot_set.get(k) for k in keys) + tuple(future_set.get(k) for k in keys)
-        old_signature = level_signature(previous_result)
-        new_signature = level_signature(analysis)
-        has_active_levels = any((analysis.get("spot_levels") or {}).get(k) is not None
-                                for k in ("buy_above", "sell_below"))
+                return set()
+            levels = data.get("spot_levels") or {}
+            return {side for side in ("buy", "sell") if levels.get(f"{side}_state") == "TRIGGERED"}
+        old_triggered = triggered_signature(previous_result)
+        new_triggered = triggered_signature(analysis)
         st.session_state.nifty360_result = analysis
-        st.session_state.nifty360_new_alert = (
-            old_signature is not None and new_signature != old_signature and has_active_levels
-        )
+        st.session_state.nifty360_new_alert = bool(new_triggered - old_triggered)
         st.session_state.nifty360_error = None
         status.update(label="NIFTY refresh completed", state="complete", expanded=False)
     except Exception as e:
@@ -245,9 +239,13 @@ basis_pct = basis/spot*100 if basis is not None and spot else None
 spot_levels = a.get("spot_levels") or {}
 future_levels = a.get("future_levels") or {}
 st.markdown("### NIFTY intraday reference levels")
-st.caption("Triggers, stops and targets come only from completed 5-minute swings. Volume, OI and session levels are confirmation/context. Choose CE or PE yourself.")
+st.caption("5-minute swings set the levels. 15-minute structure, spot/futures alignment, volume, futures OI, options OI and PDH/PDL/open/high/low are confirmation or warning checks. A trigger is confirmed only after a completed 5-minute candle closes beyond it. Choose CE or PE yourself.")
 def show_level_set(title, levels):
     st.markdown(f"**{title}**")
+    if levels:
+        state_cols = st.columns(2)
+        state_cols[0].metric("BUY status", levels.get("buy_state", "WAITING"))
+        state_cols[1].metric("SELL status", levels.get("sell_state", "WAITING"))
     if not levels or not any(levels.get(k) is not None for k in ["buy_above","sell_below"]):
         st.warning((levels or {}).get("reason", "Levels not clear from current price structure."))
         return
