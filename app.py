@@ -266,59 +266,97 @@ else:
 # 3 PM review is for an existing position entered earlier, not a new entry.
 if now_ist.weekday() < 5 and market_minutes >= 900:
     st.markdown("### 3:00 PM POSITION REVIEW — HOLD OR SQUARE OFF")
-    st.caption("Enter the actual two-leg position you opened around 10 AM. The dashboard compares it with the latest available market signal. It does not see your broker holdings and cannot place exit orders.")
+    st.caption("Enter the actual position you opened around 10 AM. The dashboard compares it with the latest available market signal. It does not see your broker holdings and cannot place exit orders.")
     with st.form("position_review_form"):
-        position_type = st.selectbox("Position type", ["Bull Put Spread", "Bear Call Spread"])
-        short_strike = st.number_input("SELL leg strike", min_value=0.0, step=50.0, value=0.0)
-        short_entry = st.number_input("SELL leg entry premium", min_value=0.0, step=0.05, value=0.0)
-        hedge_strike = st.number_input("BUY protective leg strike", min_value=0.0, step=50.0, value=0.0)
-        hedge_entry = st.number_input("BUY leg entry premium", min_value=0.0, step=0.05, value=0.0)
+        position_type = st.selectbox("Position type", ["Bull Put Spread", "Bear Call Spread", "Iron Condor"])
+        if position_type == "Iron Condor":
+            st.markdown("**Call side**")
+            short_ce_strike = st.number_input("SELL CE strike", min_value=0.0, step=50.0, value=0.0)
+            short_ce_entry = st.number_input("SELL CE entry premium", min_value=0.0, step=0.05, value=0.0)
+            hedge_ce_strike = st.number_input("BUY CE protective strike", min_value=0.0, step=50.0, value=0.0)
+            hedge_ce_entry = st.number_input("BUY CE entry premium", min_value=0.0, step=0.05, value=0.0)
+            st.markdown("**Put side**")
+            short_pe_strike = st.number_input("SELL PE strike", min_value=0.0, step=50.0, value=0.0)
+            short_pe_entry = st.number_input("SELL PE entry premium", min_value=0.0, step=0.05, value=0.0)
+            hedge_pe_strike = st.number_input("BUY PE protective strike", min_value=0.0, step=50.0, value=0.0)
+            hedge_pe_entry = st.number_input("BUY PE entry premium", min_value=0.0, step=0.05, value=0.0)
+        else:
+            short_strike = st.number_input("SELL leg strike", min_value=0.0, step=50.0, value=0.0)
+            short_entry = st.number_input("SELL leg entry premium", min_value=0.0, step=0.05, value=0.0)
+            hedge_strike = st.number_input("BUY protective leg strike", min_value=0.0, step=50.0, value=0.0)
+            hedge_entry = st.number_input("BUY leg entry premium", min_value=0.0, step=0.05, value=0.0)
         lots = st.number_input("Number of lots", min_value=1, step=1, value=1)
         review_submitted = st.form_submit_button("Review my position")
     if review_submitted:
-        st.session_state["position_review_input"] = {
-            "type": position_type, "short_strike": short_strike,
-            "short_entry": short_entry, "hedge_strike": hedge_strike,
-            "hedge_entry": hedge_entry, "lots": lots
-        }
+        position_input = {"type": position_type, "lots": lots}
+        if position_type == "Iron Condor":
+            position_input.update({
+                "short_ce_strike": short_ce_strike, "short_ce_entry": short_ce_entry,
+                "hedge_ce_strike": hedge_ce_strike, "hedge_ce_entry": hedge_ce_entry,
+                "short_pe_strike": short_pe_strike, "short_pe_entry": short_pe_entry,
+                "hedge_pe_strike": hedge_pe_strike, "hedge_pe_entry": hedge_pe_entry
+            })
+        else:
+            position_input.update({
+                "short_strike": short_strike, "short_entry": short_entry,
+                "hedge_strike": hedge_strike, "hedge_entry": hedge_entry
+            })
+        st.session_state["position_review_input"] = position_input
     pos = st.session_state.get("position_review_input")
     if pos:
-        expected_sides = ("PE", "PE") if pos["type"] == "Bull Put Spread" else ("CE", "CE")
         chain_now = st.session_state.get("option_chain_master")
+        legs = []
+        if pos["type"] == "Iron Condor":
+            legs = [
+                (pos["short_ce_strike"], "CE", "ask", pos["short_ce_entry"], "short"),
+                (pos["hedge_ce_strike"], "CE", "bid", pos["hedge_ce_entry"], "hedge"),
+                (pos["short_pe_strike"], "PE", "ask", pos["short_pe_entry"], "short"),
+                (pos["hedge_pe_strike"], "PE", "bid", pos["hedge_pe_entry"], "hedge")
+            ]
+        else:
+            side = "PE" if pos["type"] == "Bull Put Spread" else "CE"
+            legs = [
+                (pos["short_strike"], side, "ask", pos["short_entry"], "short"),
+                (pos["hedge_strike"], side, "bid", pos["hedge_entry"], "hedge")
+            ]
         current_quotes = []
+        valid_inputs = all(float(leg[0]) > 0 and float(leg[3]) > 0 for leg in legs)
         if chain_now is not None and not chain_now.empty:
-            for strike_value, side in ((pos["short_strike"], expected_sides[0]), (pos["hedge_strike"], expected_sides[1])):
+            for strike_value, side, quote_side, entry_premium, leg_kind in legs:
                 match = chain_now[pd.to_numeric(chain_now["Strike"], errors="coerce") == float(strike_value)]
-                col = f"{side} Ask" if len(current_quotes) == 0 else f"{side} Bid"
+                col = f"{side} {'Ask' if quote_side == 'ask' else 'Bid'}"
                 if not match.empty and col in match:
                     quote = pd.to_numeric(match.iloc[0][col], errors="coerce")
                     current_quotes.append(float(quote) if pd.notna(quote) and quote > 0 else None)
                 else:
                     current_quotes.append(None)
         else:
-            current_quotes = [None, None]
-        if any(q is None for q in current_quotes) or pos["short_entry"] <= 0 or pos["hedge_entry"] <= 0 or pos["short_strike"] <= 0 or pos["hedge_strike"] <= 0:
-            st.warning("Position review incomplete: enter valid strikes and entry premiums, then refresh the option chain to obtain current exit quotes.")
+            current_quotes = [None] * len(legs)
+        if not valid_inputs or any(q is None for q in current_quotes):
+            st.warning("Position review incomplete: check all strikes and entry premiums, then refresh the option chain for live exit quotes.")
         else:
-            # Conservative close estimate: buy back short at ask and sell hedge at bid.
-            estimated_exit_debit = current_quotes[0] - current_quotes[1]
-            entry_credit = pos["short_entry"] - pos["hedge_entry"]
+            entry_credit = sum(leg[3] if leg[4] == "short" else -leg[3] for leg in legs)
+            estimated_exit_debit = sum(q if leg[4] == "short" else -q for leg, q in zip(legs, current_quotes))
             points_pnl = entry_credit - estimated_exit_debit
-            st.metric("Estimated spread P&L (points, before costs)", f"{points_pnl:+.2f}")
-            st.caption(f"Estimated exit: buy back short at ₹{current_quotes[0]:.2f}; sell hedge at ₹{current_quotes[1]:.2f}. Multiply points by actual lot size and lots for rupee P&L; lot size is not assumed.")
+            st.metric("Estimated position P&L (points, before costs)", f"{points_pnl:+.2f}")
+            st.caption("Exit estimate uses ask prices to buy back short legs and bid prices to sell protective legs. Rupee P&L needs the actual lot size, which is not assumed.")
             current_signal = opt.get("signal", "WAIT") if opt else "WAIT / DATA UNAVAILABLE"
             indices_complete = len(available_cards) == 5 if opt else False
-            aligned = (all_bullish if pos["type"] == "Bull Put Spread" else all_bearish) if opt else False
-            signal_matches = (current_signal.startswith("BUY CE") if pos["type"] == "Bull Put Spread" else current_signal.startswith("BUY PE")) if opt else False
-            if opt and indices_complete and aligned and signal_matches and points_pnl >= 0:
-                st.success("HOLD FOR REVIEW: original direction still agrees with the latest signal and estimated spread P&L is not negative. This is not an automatic overnight-hold instruction; check expiry, event and gap risk.")
-            elif opt and (not signal_matches or not aligned):
-                st.error("SQUARE-OFF FAVOURED: the original direction is no longer confirmed by the latest NIFTY signal and five-index filter.")
+            if pos["type"] == "Bull Put Spread":
+                signal_matches = bool(opt and current_signal.startswith("BUY CE") and all_bullish)
+            elif pos["type"] == "Bear Call Spread":
+                signal_matches = bool(opt and current_signal.startswith("BUY PE") and all_bearish)
             else:
-                st.warning("NO CLEAR HOLD CONFIRMATION: data, direction or P&L checks are not sufficiently supportive. Review the position with your broker before the close.")
-            st.caption("This is a decision aid only. It does not account for brokerage, taxes, slippage, execution quality or overnight gap risk. It does not read your broker position or execute orders.")
+                signal_matches = bool(opt and neutral and mixed_indices)
+            if opt and indices_complete and signal_matches and points_pnl >= 0:
+                st.success("HOLD FOR REVIEW: current direction filter still supports this position and estimated P&L is not negative. Check expiry, events and overnight gap risk before deciding.")
+            elif opt and not signal_matches:
+                st.error("SQUARE-OFF FAVOURED: the current signal and five-index filter no longer support this position.")
+            else:
+                st.warning("NO CLEAR HOLD CONFIRMATION: data, direction or P&L checks are not sufficiently supportive. Review with your broker before the close.")
+            st.caption("Decision aid only. It excludes brokerage, taxes, slippage, execution quality and overnight gap risk. It does not read broker holdings or execute orders.")
     else:
-        st.info("Enter your actual 10 AM spread details above to receive a position-specific review. Without entry details, the dashboard cannot responsibly say HOLD or SQUARE OFF.")
+        st.info("Enter your actual 10 AM position details above. Without entry details, the dashboard cannot responsibly say HOLD or SQUARE OFF.")
 
 with st.expander("MASTER ANALYSIS · CE & PE OPTION CHAIN", expanded=False):
     if opt:
