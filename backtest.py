@@ -53,7 +53,7 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
         if risk_points <= 0:
             i += 1
             continue
-        qty = max(1, int(lot_size)) if str(kind).upper() == "INDEX" else int(risk_cap // risk_points)
+        qty = 1 if str(kind).upper() == "INDEX" else int(risk_cap // risk_points)
         if qty < 1:
             i += 1
             continue
