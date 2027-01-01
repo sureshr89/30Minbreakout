@@ -158,6 +158,16 @@ def refresh_nifty():
         analysis["future_levels"] = calculate_intraday_levels(
             future_df, future_value, chain, oi_candles=future_df,
             confirmation_candles=future_df, session_levels=future_refs) if future_value is not None else None
+        spot_move = (float(spot_df["close"].iloc[-1] - spot_df["close"].iloc[-2])
+                     if len(spot_df) >= 2 else None)
+        future_move = (float(future_df["close"].iloc[-1] - future_df["close"].iloc[-2])
+                       if len(future_df) >= 2 else None)
+        analysis["spot_futures_alignment"] = (
+            "Aligned upward" if spot_move is not None and future_move is not None and spot_move > 0 and future_move > 0 else
+            "Aligned downward" if spot_move is not None and future_move is not None and spot_move < 0 and future_move < 0 else
+            "Spot/futures disagree" if spot_move is not None and future_move is not None else
+            "Alignment unavailable"
+        )
         analysis["futures_oi"] = (float(future_df["open_interest"].iloc[-1])
                                   if not future_df.empty and "open_interest" in future_df
                                   and pd.notna(future_df["open_interest"].iloc[-1]) else None)
@@ -266,6 +276,14 @@ def show_level_set(title, levels):
     st.markdown("**Level checks**")
     st.caption(levels.get("buy_reason") or "BUY: not enough data to assess.")
     st.caption(levels.get("sell_reason") or "SELL: not enough data to assess.")
+    st.caption("Spot/futures: " + str(a.get("spot_futures_alignment", "Unavailable")) +
+               " · 15m: " + str(levels.get("structure_15m", "Unavailable")))
+    with st.expander("Confirmation checks (not extra levels)", expanded=False):
+        st.write("Volume:", levels.get("volume_read", "Unavailable"))
+        st.write("Futures OI:", levels.get("futures_oi_read", "Unavailable"))
+        st.write("CE OI resistance:", levels.get("ce_oi_wall", "Unavailable"))
+        st.write("PE OI support:", levels.get("pe_oi_wall", "Unavailable"))
+        st.write("Session references:", levels.get("session_context", {}))
 show_level_set("NIFTY SPOT", spot_levels)
 with st.expander("Nearest NIFTY futures levels and OI", expanded=False):
     show_level_set("NIFTY FUTURES", future_levels or {})
