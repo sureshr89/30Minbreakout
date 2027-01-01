@@ -693,3 +693,107 @@ def resolve_near_future(symbol, exchange):
         "instrument_type": "FUTIDX", "kind": "INDEX",
         "lot_size": int(pd.to_numeric(z.get("SEM_LOT_UNITS", 1), errors="coerce") or 1)
     }
+
+
+def prepare_historical_swing_levels(candles, reference_price, lookback_sessions=10):
+    """Prepare fixed levels from confirmed 15m/30m/60m swings in prior sessions only."""
+    empty = {"buy_above": None, "buy_sl": None, "buy_target": None,
+             "sell_below": None, "sell_sl": None, "sell_target": None,
+             "buy_state": "UNAVAILABLE", "sell_state": "UNAVAILABLE",
+             "buy_reason": "No confirmed historical swing level.", "sell_reason": "No confirmed historical swing level.",
+             "volume_ratio": None, "volume_read": "Unavailable", "atr": None,
+             "structure_15m": "Unavailable", "structure_5m": "Unavailable",
+             "historical_levels": [], "reason": "Insufficient prior-session candles."}
+    if candles is None or candles.empty or reference_price is None:
+        return empty
+    z = candles.copy().sort_index()
+    z = z[~z.index.duplicated(keep="last")]
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    prior = z[z.index.date < today]
+    if prior.empty:
+        empty["reason"] = "Waiting for previous-session history; levels are not built from today's candles."
+        return empty
+
+    # Limit by distinct trading sessions, retaining all candles from those sessions.
+    sessions = sorted(set(prior.index.date))[-int(lookback_sessions):]
+    prior = prior[[ts.date() in sessions for ts in prior.index]]
+    found = []
+    for minutes, weight in ((15, 1.0), (30, 1.5), (60, 2.0)):
+        rule = f"{minutes}min"
+        for session_date, day in prior.groupby(prior.index.date):
+            day = day.between_time("09:15", "15:30")
+            if len(day) < 5:
+                continue
+            bars = day.resample(rule, origin="start_day", offset="15min",
+                                label="left", closed="left").agg(
+                {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna()
+            if len(bars) < 5:
+                continue
+            highs, lows = bars["high"].to_numpy(), bars["low"].to_numpy()
+            for i in range(2, len(bars)-2):
+                if highs[i] > max(highs[i-2:i]) and highs[i] >= max(highs[i+1:i+3]):
+                    found.append({"price": float(highs[i]), "kind":"high", "tf":minutes,
+                                  "weight":weight, "date":str(session_date)})
+                if lows[i] < min(lows[i-2:i]) and lows[i] <= min(lows[i+1:i+3]):
+                    found.append({"price": float(lows[i]), "kind":"low", "tf":minutes,
+                                  "weight":weight, "date":str(session_date)})
+    if not found:
+        empty["reason"] = "No confirmed 15m/30m/1h swings found in prior sessions."
+        return empty
+
+    # Merge nearby prices into zones; retain the strongest timeframe representative.
+    zones = []
+    for item in sorted(found, key=lambda x: x["price"]):
+        match = next((g for g in zones if g["kind"] == item["kind"]
+                      and abs(g["price"] - item["price"]) <= max(8.0, float(reference_price)*0.00025)), None)
+        if match is None:
+            zones.append(dict(item))
+        elif (item["weight"], item["date"]) > (match["weight"], match["date"]):
+            match.update(item)
+    price = float(reference_price)
+    highs = sorted([g for g in zones if g["kind"] == "high"], key=lambda x:x["price"])
+    lows = sorted([g for g in zones if g["kind"] == "low"], key=lambda x:x["price"])
+    above = [g for g in highs if g["price"] > price]
+    below = [g for g in lows if g["price"] < price]
+    result = dict(empty)
+    result["historical_levels"] = sorted(zones, key=lambda x:x["price"])
+    result["reason"] = "Fixed levels use confirmed prior-session swings only; today's candles do not move them."
+    if above:
+        entry = above[0]["price"]
+        stop_candidates = [g["price"] for g in lows if g["price"] < entry]
+        target_candidates = [g["price"] for g in highs if g["price"] > entry]
+        stop = max(stop_candidates) if stop_candidates else None
+        target = min(target_candidates) if target_candidates else None
+        if stop is not None and target is not None and stop < price < entry < target:
+            result.update({"buy_above":entry, "buy_sl":stop, "buy_target":target,
+                           "buy_reason":f"Prior-session {above[0]['tf']}m confirmed swing high; SL/target are next historical swing zones."})
+    if below:
+        entry = below[-1]["price"]
+        stop_candidates = [g["price"] for g in highs if g["price"] > entry]
+        target_candidates = [g["price"] for g in lows if g["price"] < entry]
+        stop = min(stop_candidates) if stop_candidates else None
+        target = max(target_candidates) if target_candidates else None
+        if stop is not None and target is not None and target < entry < price < stop:
+            result.update({"sell_below":entry, "sell_sl":stop, "sell_target":target,
+                           "sell_reason":f"Prior-session {below[-1]['tf']}m confirmed swing low; SL/target are next historical swing zones."})
+
+    # Today's completed 5m candles only determine level status; they never change prices.
+    today_data = z[z.index.date == today]
+    if not today_data.empty:
+        bars = today_data.resample("5min", origin="start_day", offset="15min",
+                                   label="left", closed="left").agg(
+            {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna()
+        now = pd.Timestamp.now(tz=bars.index.tz) if bars.index.tz is not None else pd.Timestamp.now()
+        bars = bars[(bars.index + pd.Timedelta(minutes=5)) <= now]
+        if len(bars) >= 2:
+            previous, last = float(bars["close"].iloc[-2]), float(bars["close"].iloc[-1])
+            for side, level_key, state_key in (("buy","buy_above","buy_state"),("sell","sell_below","sell_state")):
+                level = result[level_key]
+                if level is None:
+                    continue
+                if side == "buy":
+                    state = "TRIGGERED" if previous < level <= last else "ALREADY ABOVE — WAIT RETEST" if last >= level else "APPROACHING" if abs(price-level) <= max(10, price*0.0005) else "WAITING"
+                else:
+                    state = "TRIGGERED" if previous > level >= last else "ALREADY BELOW — WAIT RETEST" if last <= level else "APPROACHING" if abs(price-level) <= max(10, price*0.0005) else "WAITING"
+                result[state_key] = state
+    return result
