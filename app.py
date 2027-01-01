@@ -220,7 +220,14 @@ if option_top and option_top.get("status") == "ready":
 elif action == "WAIT":
     trade_top[4].metric("OPTION TO WATCH", "WAIT")
     trade_top[5].metric("BUY PREMIUM", "—")
-    st.info("No strike is recommended because the NIFTY signal is WAIT.")
+    st.info("No option strike is recommended until price, OI and volume confirm a directional setup.")
+    bp, sp = a.get("bull_plan"), a.get("bear_plan")
+    if bp or sp:
+        st.markdown("**Conditional levels — wait for confirmation; these are not active trade signals**")
+        if bp:
+            st.caption(f'BUY CE watch only after upside breakout: Entry {bp["entry"]:,.2f} · SL {bp["stop"]:,.2f} · T1 {bp["target1"]:,.2f} · T2 {bp["target2"]:,.2f}. Confirm bullish EMA/VWAP, PE-side OI support and stronger PE volume.')
+        if sp:
+            st.caption(f'BUY PE watch only after downside breakdown: Entry {sp["entry"]:,.2f} · SL {sp["stop"]:,.2f} · T1 {sp["target1"]:,.2f} · T2 {sp["target2"]:,.2f}. Confirm bearish EMA/VWAP, CE-side OI pressure and stronger CE volume.')
 else:
     trade_top[4].metric("OPTION TO WATCH", "Unavailable")
     trade_top[5].metric("BUY PREMIUM", "—")
@@ -253,6 +260,12 @@ with tab_overview:
         val=a.get(key)
         col.metric(label, f"{val:,.2f}" if val is not None else "—")
     st.caption("These are NIFTY index levels, not option premiums. A WAIT signal means no setup passed the current confirmation rules.")
+    if a.get("signal") == "WAIT":
+        bp, sp = a.get("bull_plan"), a.get("bear_plan")
+        if bp or sp:
+            st.markdown("**Conditional OI + price + volume plans (not active signals)**")
+            if bp: st.write(f'Upside breakout / CE watch: entry {bp["entry"]:,.2f} · SL {bp["stop"]:,.2f} · T1 {bp["target1"]:,.2f} · T2 {bp["target2"]:,.2f}')
+            if sp: st.write(f'Downside breakdown / PE watch: entry {sp["entry"]:,.2f} · SL {sp["stop"]:,.2f} · T1 {sp["target1"]:,.2f} · T2 {sp["target2"]:,.2f}')
     option=a.get("option_contract")
     st.markdown("**Potential option contract**")
     if not option:
