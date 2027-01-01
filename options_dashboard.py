@@ -336,8 +336,11 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             swing_highs.append((i, float(highs[i])))
         if lows[i] <= min(lows[i-2:i]) and lows[i] < min(lows[i+1:i+3]):
             swing_lows.append((i, float(lows[i])))
-    upper = [(i, v) for i, v in swing_highs if price < v <= price + max_gap]
-    lower = [(i, v) for i, v in swing_lows if price - max_gap <= v < price]
+    # Build candidate levels from the prior completed close, not the latest price.
+    # This keeps a crossed swing visible long enough for the completed candle to trigger it.
+    prior_completed_close = float(bars["close"].iloc[-2])
+    upper = [(i, v) for i, v in swing_highs if prior_completed_close < v <= prior_completed_close + max_gap]
+    lower = [(i, v) for i, v in swing_lows if prior_completed_close - max_gap <= v < prior_completed_close]
 
     # Session references are confirmation/context only; they never create triggers, stops or targets.
     refs = session_levels or {}
@@ -349,10 +352,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             return None
     if not upper:
         v = float(bars["high"].tail(6).max())
-        if price < v <= price + max_gap: upper = [(len(bars)-1, v)]
+        if prior_completed_close < v <= prior_completed_close + max_gap: upper = [(len(bars)-1, v)]
     if not lower:
         v = float(bars["low"].tail(6).min())
-        if price - max_gap <= v < price: lower = [(len(bars)-1, v)]
+        if prior_completed_close - max_gap <= v < prior_completed_close: lower = [(len(bars)-1, v)]
 
     result = dict(empty)
     result["atr"] = atr
