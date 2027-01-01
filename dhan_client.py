@@ -11,19 +11,22 @@ def connect():
         raise RuntimeError("Add Dhan credentials to .streamlit/secrets.toml (never commit the file).")
     return dhanhq(DhanContext(client_id, token))
 
-def fetch_minutes(dhan, row, lookback_days=40):
+def fetch_minutes(dhan, row, lookback_days=5, from_date=None, to_date=None):
     end = datetime.now()
     start = end - timedelta(days=int(lookback_days))
+    from_value = from_date or start.strftime("%Y-%m-%d %H:%M:%S")
+    to_value = to_date or end.strftime("%Y-%m-%d %H:%M:%S")
     result = dhan.intraday_minute_data(
         security_id=str(row["security_id"]),
         exchange_segment=str(row["exchange_segment"]),
         instrument_type=str(row["instrument_type"]),
-        from_date=start.strftime("%Y-%m-%d %H:%M:%S"),
-        to_date=end.strftime("%Y-%m-%d %H:%M:%S"),
+        from_date=from_value,
+        to_date=to_value,
         interval=1, oi=False)
     if not isinstance(result, dict) or result.get("status") != "success" or not result.get("data"):
         raise RuntimeError("Dhan returned no intraday candles: " + str(result))
-    df = pd.DataFrame(result["data"])
+    data = result["data"]
+    df = pd.DataFrame(data)
     needed = {"timestamp","open","high","low","close","volume"}
     if not needed.issubset(df.columns):
         raise RuntimeError("Unexpected Dhan candle fields: " + str(list(df.columns)))
