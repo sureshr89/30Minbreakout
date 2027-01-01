@@ -65,7 +65,7 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multi
         return None
     cur = five.iloc[-1]
     t = five.index[-1]
-    prior = thirty[thirty.index + pd.Timedelta(minutes=30) <= t]
+    prior = thirty[(thirty.index.date == t.date()) & (thirty.index + pd.Timedelta(minutes=30) <= t)]
     if prior.empty:
         return None
     ref = prior.iloc[-1]
