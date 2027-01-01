@@ -9,7 +9,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect, fetch_minutes
-from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, calculate_intraday_levels, resolve_near_future
+from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, calculate_intraday_levels, resolve_near_future
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -99,14 +99,13 @@ def refresh_nifty():
     progress = st.progress(0, text="Connecting to NIFTY market data…")
     status = st.status("Building the NIFTY market picture", expanded=True)
     try:
-        if not st.session_state.nifty360_expiries:
-            status.write("Loading available NIFTY option expiries…")
-            expiries = get_expiries(dhan, cfg)
-            st.session_state.nifty360_expiries = expiries
-            if not expiries:
-                raise RuntimeError("Dhan returned no NIFTY expiries.")
-            time.sleep(3.1)
-        expiry = st.session_state.nifty360_expiries[0]
+        # Refresh expiry dates each cycle so a long-running app rolls forward on expiry day.
+        status.write("Checking available NIFTY option expiries…")
+        expiries = get_expiries(dhan, cfg)
+        st.session_state.nifty360_expiries = expiries
+        if not expiries:
+            raise RuntimeError("Dhan returned no NIFTY expiries.")
+        expiry = select_option_expiry(expiries)
         status.write(f"Loading option chain for expiry {expiry}…")
         chain, chain_spot = get_chain(dhan, cfg, expiry)
         progress.progress(.35, text="Option chain loaded")
