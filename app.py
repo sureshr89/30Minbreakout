@@ -121,7 +121,7 @@ with tab_live:
     if not active: st.info("No active confirmed signals right now.")
     for s in sorted(active,key=lambda x:x.signal_time,reverse=True):
         color="#22c55e" if s.side=="BUY" else "#ef4444"
-        remaining=max(0,int((s.expires_at-now).total_seconds()))
+        remaining=max(0,int((s.expires_at-now).total_seconds()))\n        risk_label="RISK (POINTS)" if s.kind=="INDEX" else "PLANNED RISK (₹)"
         st.markdown(f"""
         <div class="signal">
         <div style="display:flex;justify-content:space-between"><h3>{s.symbol}</h3><h3 style="color:{color}">{s.side}</h3></div>
@@ -129,7 +129,7 @@ with tab_live:
         <div style="display:flex;gap:35px;flex-wrap:wrap">
         <div><small>ENTRY</small><h3>{s.entry:,.2f}</h3></div><div><small>STOP LOSS</small><h3>{s.stop_loss:,.2f}</h3></div>
         <div><small>TARGET</small><h3>{s.target:,.2f}</h3></div><div><small>QUANTITY</small><h3>{s.quantity}</h3></div>
-        <div><small>PLANNED RISK</small><h3>₹{s.risk_rupees:,.2f}</h3></div></div>
+        <div><small>{risk_label}</small><h3>{s.risk_rupees:,.2f}</h3></div></div>
         <p style="color:#94a3b8">{s.reason}</p></div>""",unsafe_allow_html=True)
     with st.expander("Watchlist"): st.dataframe(watch[required],use_container_width=True,hide_index=True)
     with st.expander("Data warnings"):
