@@ -121,7 +121,8 @@ with tab_live:
     if not active: st.info("No active confirmed signals right now.")
     for s in sorted(active,key=lambda x:x.signal_time,reverse=True):
         color="#22c55e" if s.side=="BUY" else "#ef4444"
-        remaining=max(0,int((s.expires_at-now).total_seconds()))\n        risk_label="RISK (POINTS)" if s.kind=="INDEX" else "PLANNED RISK (₹)"
+        remaining=max(0,int((s.expires_at-now).total_seconds()))
+        risk_label="RISK (POINTS)" if s.kind=="INDEX" else "PLANNED RISK (₹)"
         st.markdown(f"""
         <div class="signal">
         <div style="display:flex;justify-content:space-between"><h3>{s.symbol}</h3><h3 style="color:{color}">{s.side}</h3></div>
