@@ -194,10 +194,8 @@ st.markdown(f"""
   </div>
   <div class="detail" style="margin-top:12px">{a["why"]}</div>
   <div style="margin-top:10px">
-    <span class="pill">Bull score: {a.get("bull_score",0)}/6</span>
-    <span class="pill">Bear score: {a.get("bear_score",0)}/6</span>
     <span class="pill">PCR: {a.get("pcr") if a.get("pcr") is not None else "N/A"}</span>
-    <span class="pill">Trend confirmation required</span>
+    <span class="pill">Decision uses OI + price action + volume</span>
   </div>
 </div>
 """, unsafe_allow_html=True)
@@ -221,13 +219,11 @@ else:
 
 st.caption("Only the final confirmed plan is shown. Entry, stop-loss and target are NIFTY spot levels; option premium levels are indicative only. No orders are placed.")
 
-m = st.columns(6)
+m = st.columns(4)
 m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
 m[1].metric("NEAR FUTURES", f"{future:,.2f}" if future is not None else "Unavailable")
 m[2].metric("FUTURES BASIS", f"{basis:+,.2f}" if basis is not None else "—", f"{basis_pct:+.3f}%" if basis_pct is not None else None)
 m[3].metric("PCR · TOTAL OI", f'{a["pcr"]:.2f}' if a.get("pcr") is not None else "—")
-m[4].metric("MAX PE OI SUPPORT", f'{a["support"]:,.0f}' if a.get("support") is not None else "—")
-m[5].metric("MAX CE OI RESISTANCE", f'{a["resistance"]:,.0f}' if a.get("resistance") is not None else "—")
 
 tab_overview, tab_price, tab_options, tab_futures, tab_method = st.tabs(["◈ Overview", "⌁ Price & volume", "◎ Option chain & OI", "⇄ Futures", "ⓘ Method & data quality"])
 
