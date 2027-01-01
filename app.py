@@ -10,13 +10,29 @@ from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, r
 st.set_page_config(page_title="Index Options 360", page_icon="📊", layout="wide")
 st.markdown("""
 <style>
-.stApp{background:#0b1220;color:#e5e7eb}.block-container{max-width:1700px;padding-top:1rem}
-[data-testid="stMetric"]{background:#111c2f;padding:12px;border-radius:10px}
-.signalbox{padding:16px;border:1px solid #475569;border-radius:12px;background:#111c2f}
+:root{color-scheme:dark}
+.stApp{background:#0b1220;color:#e7edf7}
+.block-container{max-width:1680px;padding:1.15rem 2rem 2rem}
+section[data-testid="stSidebar"]{background:#211f1e;border-right:1px solid #343331}
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p{color:#c6c5c3}
+h1{font-size:2.15rem!important;letter-spacing:.2px;font-weight:800!important;color:#f5f7fb}
+h2,h3{color:#eef2f8}
+[data-testid="stMetric"]{background:#111c2d;border:1px solid #24344b;padding:14px 16px;border-radius:11px;min-height:100px}
+[data-testid="stMetricLabel"]{color:#9eabc0!important;font-size:.78rem!important;text-transform:uppercase;letter-spacing:.07em}
+[data-testid="stMetricValue"]{color:#f4f7fb!important;font-weight:750}
+[data-testid="stMetricDelta"]{font-size:.78rem}
+.stButton>button[kind="primary"]{background:#d34459;border:1px solid #e45a6c;color:white;border-radius:8px;font-weight:650;padding:.55rem 1rem}
+.stButton>button{border-radius:8px;border:1px solid #454b57}
+.signalbox{padding:16px 18px;border:1px solid #293b54;border-left:4px solid #d7a93c;border-radius:10px;background:#111c2d;margin:.35rem 0 1rem}
+.signalbox h3{margin:0 0 .45rem;font-size:1.18rem}
+div[data-testid="stDataFrame"]{border:1px solid #26364d;border-radius:9px;overflow:hidden}
+hr{border-color:#263449}
+small{color:#9aa8bc}
+[data-testid="stAlert"]{border-radius:9px}
 </style>
 """,unsafe_allow_html=True)
 st.title("📊 INDEX OPTIONS 360")
-st.caption("DhanHQ live market analysis · Spot + Futures + Option Chain · CE/PE decision support · No orders")
+st.caption("LIVE MARKET WORKSPACE  /  SPOT + FUTURES + OPTIONS  /  SIGNALS ONLY — NO ORDERS")
 with st.sidebar:
     st.header("Dashboard controls")
     selected=st.multiselect("Indices to monitor",list(INDEXES),default=list(INDEXES))
@@ -92,7 +108,7 @@ for symbol in selected:
         continue
     a=st.session_state.opt_results[symbol]
     st.divider()
-    st.subheader(symbol+" · "+a["expiry"])
+    st.subheader("▰  "+symbol+"     ·     Expiry "+a["expiry"])
     cols=st.columns(5)
     cols[0].metric("SPOT",f'{a["spot"]:,.2f}' if a["spot"] else "—")
     cols[1].metric("FUTURES",f'{a["futures_price"]:,.2f}' if a["futures_price"] else "Unavailable",
