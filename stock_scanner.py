@@ -3,6 +3,12 @@ import pandas as pd
 from dhan_client import fetch_minutes
 from options_dashboard import prepare_historical_swing_levels, resolve_near_future
 
+SCAN_COLUMNS = [
+    "Stock", "Price", "Signal", "Buy above", "Sell below",
+    "Stop (BUY)", "Target (BUY)", "Stop (SELL)", "Target (SELL)",
+    "5m volume x", "Futures OI", "Data",
+]
+
 NIFTY50 = """ADANIENT ADANIPORTS APOLLOHOSP ASIANPAINT AXISBANK BAJAJ-AUTO BAJFINANCE BAJAJFINSV BEL BHARTIARTL CIPLA COALINDIA DRREDDY EICHERMOT ETERNAL GRASIM HCLTECH HDFCBANK HDFCLIFE HEROMOTOCO HINDALCO HINDUNILVR ICICIBANK INDUSINDBK INFY ITC JIOFIN JSWSTEEL KOTAKBANK LT M&M MARUTI NESTLEIND NTPC ONGC POWERGRID RELIANCE SBILIFE SBIN SHRIRAMFIN SUNPHARMA TATACONSUM TATASTEEL TCS TECHM TITAN TRENT ULTRACEMCO WIPRO""".split()
 
 def _equity_rows():
@@ -100,7 +106,8 @@ def scan_nifty50(dhan):
             })
         except Exception as exc:
             errors.append(f"{symbol}: {type(exc).__name__}: {exc}")
-    frame = pd.DataFrame(results)
+    # Keep a stable schema even when Dhan returns no usable stock candles.
+    frame = pd.DataFrame(results, columns=SCAN_COLUMNS)
     if not frame.empty:
         frame["_rank"] = frame.apply(lambda x: (2 if x["Signal"] != "WAIT" else 0) + (min(float(x["5m volume x"] or 0), 5) / 10), axis=1)
         frame = frame.sort_values(["_rank", "Stock"], ascending=[False, True]).drop(columns="_rank")
