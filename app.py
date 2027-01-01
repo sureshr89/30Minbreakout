@@ -8,7 +8,8 @@ from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect
 from market_cards import get_index_card_data
-from stock_scanner import scan_open_close_breadth
+from dhan_client import fetch_minutes
+from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -104,6 +105,69 @@ if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
 
 st.caption("Auto-refreshes every 1 minute · Data source: Dhan")
+
+# NIFTY CE/PE master analysis. The 9:30 pass is preliminary; 10:00 is the
+# primary confirmation pass. Dhan previous_oi is a prior-session reference,
+# not live intraday OI buildup.
+now_ist = datetime.now(IST)
+market_minutes = now_ist.hour * 60 + now_ist.minute
+analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 870
+analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
+if analysis_due and (
+    st.session_state.get("option_analysis_slot") != analysis_slot
+    or time.time() - st.session_state.get("option_analysis_at", 0) >= 180
+):
+    try:
+        dhan = connect()
+        cfg = INDEXES["NIFTY"]
+        expiries = get_expiries(dhan, cfg)
+        expiry = select_option_expiry(expiries)
+        chain, chain_spot = get_chain(dhan, cfg, expiry)
+        spot_row = {"symbol":"NIFTY", "security_id":"13", "exchange_segment":"IDX_I",
+                    "instrument_type":"INDEX", "kind":"INDEX", "lot_size":1}
+        spot_candles = fetch_minutes(dhan, spot_row, lookback_days=3)
+        analysis = analyse_chain(chain, chain_spot, spot_candles)
+        st.session_state.option_analysis = analysis
+        st.session_state.option_chain_master = chain
+        st.session_state.option_analysis_error = None
+        st.session_state.option_analysis_slot = analysis_slot
+        st.session_state.option_analysis_at = time.time()
+        st.session_state.option_analysis_expiry = expiry
+    except Exception as exc:
+        st.session_state.option_analysis_error = f"{type(exc).__name__}: {exc}"
+        st.session_state.option_analysis_at = time.time()
+
+opt = st.session_state.get("option_analysis")
+if opt:
+    sig = opt.get("signal", "WAIT")
+    bullish = sig.startswith("BUY CE")
+    bearish = sig.startswith("BUY PE")
+    signal_title = "BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else ("BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else "WAIT — NO CONFIRMED TRADE")
+    signal_color = "#20f078" if bullish else ("#ff6478" if bearish else "#ffd43b")
+    st.markdown(
+        f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
+        f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
+        f'<div style="font-size:1.05rem;font-weight:850;color:{signal_color};margin:7px 0;">{signal_title}</div>'
+        f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
+        unsafe_allow_html=True)
+    st.caption(f'PCR {opt.get("pcr"):.2f} · CE OI {opt.get("ce_oi",0):,.0f} · PE OI {opt.get("pe_oi",0):,.0f} · Near-ATM CE OI reference change {opt.get("near_ce_change",0):+,.0f} · PE OI reference change {opt.get("near_pe_change",0):+,.0f} · Expiry {st.session_state.get("option_analysis_expiry","—")}')
+elif st.session_state.get("option_analysis_error"):
+    st.warning("Option analysis unavailable: " + st.session_state.option_analysis_error)
+else:
+    st.info("NIFTY option-selling analysis starts at 9:30 AM. The 9:30 result is preliminary; the 10:00 result is the main confirmation.")
+
+with st.expander("MASTER ANALYSIS · CE & PE OPTION CHAIN", expanded=False):
+    if opt:
+        st.write("CE and PE positioning, premiums, IV, volume, bid/ask and OI are shown where Dhan supplies them.")
+        st.dataframe(st.session_state.option_chain_master, use_container_width=True, hide_index=True)
+        left, right = st.columns(2)
+        left.metric("CE OI", f'{opt.get("ce_oi",0):,.0f}')
+        right.metric("PE OI", f'{opt.get("pe_oi",0):,.0f}')
+        left.metric("CE near-ATM OI reference change", f'{opt.get("near_ce_change",0):+,.0f}')
+        right.metric("PE near-ATM OI reference change", f'{opt.get("near_pe_change",0):+,.0f}')
+        st.caption("Important: Dhan previous_oi is compared with current OI and is a previous-session reference, not live intraday OI buildup. No signal is based on this field alone.")
+    else:
+        st.info("Waiting for the scheduled NIFTY CE/PE analysis or valid Dhan data.")
 
 mantras = [
     ("ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "Lord Ganesha"),
