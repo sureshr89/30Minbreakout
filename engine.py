@@ -70,7 +70,7 @@ def _indicators(thirty):
     x["ema9"] = x["close"].ewm(span=9, adjust=False, min_periods=9).mean()
     return x
 
-def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=2000, volume_multiple=1.5, now=None):
+def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=2000, volume_multiple=1.5, now=None, nifty_df=None):
     now = now or datetime.now().astimezone()
     five, thirty = resample_candles(minute_df)
     five = five[five.index + pd.Timedelta(minutes=5) <= pd.Timestamp(now)]
@@ -106,6 +106,22 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=2000, volume_multi
             break
     if ref is None:
         return None
+    # Apply the same latest-completed 30m NIFTY direction filter used by the backtest.
+    if str(symbol).upper() != "NIFTY":
+        if nifty_df is None or nifty_df.empty:
+            return None
+        _, nifty_thirty = resample_candles(nifty_df)
+        nifty_thirty = _indicators(nifty_thirty)
+        nifty_thirty = nifty_thirty[nifty_thirty.index + pd.Timedelta(minutes=30) <= t]
+        nrefs = nifty_thirty[nifty_thirty.index.date == t.date()]
+        nprev, nopen = previous_day_and_today_open(nifty_df, t.date())
+        if nrefs.empty or nprev is None or nopen is None:
+            return None
+        nclose = float(nrefs.iloc[-1]["close"])
+        if setup_side == "BUY" and not (nclose > nprev and nclose > nopen):
+            return None
+        if setup_side == "SELL" and not (nclose < nprev and nclose < nopen):
+            return None
     if setup_side == "BUY" and close > float(ref["high"]) and prev_close <= float(ref["high"]):
         side = "BUY"
     elif setup_side == "SELL" and close < float(ref["low"]) and prev_close >= float(ref["low"]):
