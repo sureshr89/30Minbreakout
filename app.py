@@ -9,7 +9,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect, fetch_minutes
-from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, calculate_intraday_levels, resolve_near_future
+from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, calculate_intraday_levels, resolve_near_future, select_option_contract
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -46,10 +46,10 @@ st.caption("ONE INDEX. DEEPER ANALYSIS. SPOT · FUTURES · OPTIONS · OPEN INTER
 with st.sidebar:
     st.markdown("## Control room")
     refresh = st.selectbox("Auto-refresh", [60, 90, 120, 180], index=0, format_func=lambda x: f"Every {x} seconds")
-    sound = st.checkbox("Sound on level refresh", value=False)
+    sound = st.checkbox("Sound on new confirmed trigger", value=False)
     test_sound = st.button("🔔 Test sound")
     st.divider()
-    st.caption("Intraday market levels only. You choose CE or PE. No orders are placed.")
+    st.caption("Intraday reference levels and indicative CE/PE contract shortlist. No orders are placed.")
     st.caption("All market data is sourced from Dhan. No Yahoo Finance dependency.")
 
 if test_sound:
@@ -152,11 +152,11 @@ def refresh_nifty():
         future_refs = make_session_refs(future_df)
         analysis["spot_levels"] = calculate_intraday_levels(
             spot_df, spot_value, chain, oi_candles=future_df,
-            confirmation_candles=future_df, session_levels=spot_refs)
+            confirmation_candles=spot_df, volume_candles=future_df, session_levels=spot_refs)
         future_value = float(future_df["close"].iloc[-1]) if not future_df.empty else None
         analysis["future_levels"] = calculate_intraday_levels(
             future_df, future_value, chain, oi_candles=future_df,
-            confirmation_candles=future_df, session_levels=future_refs) if future_value is not None else None
+            confirmation_candles=future_df, volume_candles=future_df, session_levels=future_refs) if future_value is not None else None
         spot_move = (float(spot_df["close"].iloc[-1] - spot_df["close"].iloc[-2])
                      if len(spot_df) >= 2 else None)
         future_move = (float(future_df["close"].iloc[-1] - future_df["close"].iloc[-2])
@@ -257,7 +257,7 @@ with st.container(border=True):
     st.markdown("**Market suggestion**")
     st.write(suggestion)
 st.markdown("### NIFTY intraday reference levels")
-st.caption("5-minute swings set the levels. 15-minute structure, spot/futures alignment, volume, futures OI, options OI and PDH/PDL/open/high/low are confirmation or warning checks. A trigger is confirmed only after a completed 5-minute candle closes beyond it. Choose CE or PE yourself.")
+st.caption("Spot 5-minute swings set levels. Spot 15-minute structure confirms; futures volume and OI provide separate context. TRIGGERED means the latest completed 5-minute candle crossed the level. A trigger is not an order.")
 def show_level_set(title, levels):
     st.markdown(f"**{title}**")
     if levels:
@@ -276,7 +276,7 @@ def show_level_set(title, levels):
     cols[1].metric("Stop-loss", f'{levels["sell_sl"]:,.2f}' if levels.get("sell_sl") is not None else "—")
     cols[2].metric("Intraday target", f'{levels["sell_target"]:,.2f}' if levels.get("sell_target") is not None else "—")
     if levels.get("volume_ratio") is not None:
-        st.caption(f'5m ATR: {levels["atr"]:,.2f} · Latest 5m futures volume / prior average: {levels["volume_ratio"]:.2f}x · {levels.get("volume_read", "Volume context unavailable")}')
+        st.caption(f'5m ATR: {levels["atr"]:,.2f} · Futures volume / prior 20-bar average: {levels["volume_ratio"]:.2f}x · {levels.get("volume_read", "Volume context unavailable")}')
     else:
         st.caption(f'5m ATR: {levels["atr"]:,.2f} · Volume baseline not ready')
     if levels.get("futures_oi_read") and levels["futures_oi_read"] != "Unavailable":
@@ -293,12 +293,31 @@ def show_level_set(title, levels):
         st.write("PE OI support:", levels.get("pe_oi_wall", "Unavailable"))
         st.write("Session references:", levels.get("session_context", {}))
 show_level_set("NIFTY SPOT", spot_levels)
+
+# Recommend a liquid option only after a fresh spot-level trigger.
+contract = None
+trigger_side = "BUY CE" if spot_levels.get("buy_state") == "TRIGGERED" else "BUY PE" if spot_levels.get("sell_state") == "TRIGGERED" else None
+if trigger_side and a.get("chain") is not None and spot is not None:
+    contract = select_option_contract(a["chain"], trigger_side, spot)
+if trigger_side:
+    st.markdown("### Indicative option contract")
+    if contract and contract.get("status") == "ready":
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Suggested contract", f'NIFTY {contract["strike"]:,.0f} {contract["side"]}')
+        c2.metric("Indicative ask", f'₹{contract["ask"]:,.2f}')
+        c3.metric("Bid / ask spread", f'{contract["spread_pct"]:.2f}%')
+        c4.metric("Delta", f'{contract["delta"]:.2f}' if contract.get("delta") is not None else "Unavailable")
+        st.caption(f'Expiry: {a["expiry"]} · Volume: {contract["volume"]:,} · OI: {contract["oi"]:,}. {contract["risk_note"]} Verify live quote and liquidity before any decision.')
+    else:
+        st.warning((contract or {}).get("reason", "No contract passed the liquidity checks. No contract recommendation."))
+else:
+    st.info("No fresh 5-minute trigger. Contract shortlist is withheld until a valid BUY ABOVE or SELL BELOW crossing occurs.")
 with st.expander("Nearest NIFTY futures levels and OI", expanded=False):
     show_level_set("NIFTY FUTURES", future_levels or {})
     f_oi, f_change = st.columns(2)
     f_oi.metric("Futures open interest", f'{a["futures_oi"]:,.0f}' if a.get("futures_oi") is not None else "Not supplied by Dhan")
     f_change.metric("Latest candle OI change", f'{a["futures_oi_change"]:+,.0f}' if a.get("futures_oi_change") is not None else "Not available")
-st.caption("Nearby CE/PE OI concentrations are confirmation/context only; they do not create entry or target levels. Previous-session option OI change is not treated as live intraday buildup. Futures OI candle changes are used when Dhan supplies them. No option contract is selected and no orders are placed.")
+st.caption("Nearby CE/PE OI concentrations are context only. Previous-session option OI is not live intraday buildup. Futures OI is used only when Dhan supplies candle history. Any contract shown below is an indicative liquid-contract shortlist, not an instruction or order.")
 
 with st.expander("More market data, charts and analysis", expanded=False):
     m = st.columns(4)
