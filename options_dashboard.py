@@ -235,23 +235,43 @@ def select_option_contract(chain, signal, spot):
 
 
 def resolve_near_future(symbol, exchange):
-    try:
-        master = pd.read_csv("https://images.dhan.co/api-data/api-scrip-master.csv", low_memory=False)
-        col = "SEM_TRADING_SYMBOL"
-        name = master[col].astype(str).str.upper()
-        seg = master["SEM_SEGMENT"].astype(str).str.upper()
-        inst = master["SEM_INSTRUMENT_NAME"].astype(str).str.upper()
-        ex = master["SEM_EXM_EXCH_ID"].astype(str).str.upper()
-        m = master[(name.str.startswith(symbol)) & (seg == "D") & (inst.str.contains("FUT")) & (ex == exchange)].copy()
-        if m.empty: return None
-        expiry_col = next((c for c in m.columns if "EXPIRY" in c.upper()), None)
-        if expiry_col:
-            m["_expiry"] = pd.to_datetime(m[expiry_col], errors="coerce")
-            m = m[m["_expiry"] >= pd.Timestamp.now().normalize()].sort_values("_expiry")
-        if m.empty: return None
-        z=m.iloc[0]
-        return {"symbol":str(z[col]),"security_id":str(z["SEM_SMST_SECURITY_ID"]),
-                "exchange_segment":"NSE_FNO" if exchange=="NSE" else "BSE_FNO",
-                "instrument_type":"FUTIDX","kind":"INDEX","lot_size":int(z.get("SEM_LOT_UNITS",1) or 1)}
-    except Exception:
-        return None
+    """Resolve the nearest unexpired NIFTY index future from Dhan's security master."""
+    master = pd.read_csv("https://images.dhan.co/api-data/api-scrip-master.csv", low_memory=False)
+    master.columns = master.columns.astype(str).str.strip()
+    required = {"SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME", "SEM_SMST_SECURITY_ID", "SEM_EXPIRY_DATE"}
+    missing = required - set(master.columns)
+    if missing:
+        raise RuntimeError(f"Dhan scrip master is missing required columns: {sorted(missing)}")
+    ex = master["SEM_EXM_EXCH_ID"].astype(str).str.upper().str.strip()
+    inst = master["SEM_INSTRUMENT_NAME"].astype(str).str.upper().str.strip()
+    m = master[(ex == exchange.upper()) & (inst == "FUTIDX")].copy()
+    if "SEM_SEGMENT" in m.columns:
+        m = m[m["SEM_SEGMENT"].astype(str).str.upper().str.strip() == "D"]
+    # Prefer the canonical underlying symbol; fall back to the display/trading symbol.
+    symbol_cols = [c for c in ["SM_SYMBOL_NAME", "SEM_CUSTOM_SYMBOL", "SEM_TRADING_SYMBOL"] if c in m.columns]
+    if not symbol_cols:
+        raise RuntimeError("Dhan scrip master has no symbol/display columns for futures matching.")
+    masks = []
+    for col in symbol_cols:
+        values = m[col].astype(str).str.upper().str.strip()
+        masks.append(values.eq(symbol.upper()) | values.str.startswith(symbol.upper() + " "))
+    matched = pd.Series(False, index=m.index)
+    for mask in masks:
+        matched = matched | mask
+    m = m[matched].copy()
+    if m.empty:
+        counts = master[(ex == exchange.upper()) & (inst == "FUTIDX")].shape[0]
+        raise RuntimeError(f"No {symbol} FUTIDX rows found in Dhan master for {exchange} (FUTIDX rows checked: {counts}).")
+    m["_expiry"] = pd.to_datetime(m["SEM_EXPIRY_DATE"], errors="coerce", dayfirst=True)
+    today = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None).normalize()
+    m = m[m["_expiry"].notna() & (m["_expiry"] >= today)].sort_values("_expiry")
+    if m.empty:
+        raise RuntimeError(f"Dhan master contained {symbol} futures, but none had a valid unexpired expiry date.")
+    z = m.iloc[0]
+    return {
+        "symbol": str(z.get("SEM_TRADING_SYMBOL") or z.get("SEM_CUSTOM_SYMBOL") or symbol),
+        "security_id": str(z["SEM_SMST_SECURITY_ID"]),
+        "exchange_segment": "NSE_FNO" if exchange.upper() == "NSE" else "BSE_FNO",
+        "instrument_type": "FUTIDX", "kind": "INDEX",
+        "lot_size": int(pd.to_numeric(z.get("SEM_LOT_UNITS", 1), errors="coerce") or 1)
+    }
