@@ -120,7 +120,7 @@ def analyse_chain(df, spot, spot_candles):
             "entry_level":entry,"stop_level":stop,"target1_level":t1,"target2_level":t2,
             "bull_score":bs,"bear_score":rs,"trend":trend,"recent_high":recent_high,"recent_low":recent_low,"atr":atr}
 
-def select_option_contract(chain, signal):
+def select_option_contract(chain, signal, spot):
     """Select a liquid near-ATM option; premium levels are indicative, not execution instructions."""
     if signal not in ("BUY CE — trigger confirmation", "BUY PE — trigger confirmation"):
         return None
@@ -146,8 +146,8 @@ def select_option_contract(chain, signal):
         rows.loc[rows[delta_col].isna(),"_delta_penalty"]=0.25
     else:
         rows["_delta_penalty"]=0.25
-    rows["_atm_distance"]=(rows["Strike"]-float(rows["Strike"].median())).abs()
-    chosen=rows.sort_values(["_delta_penalty","spread_pct",f"{side} Vol"],ascending=[True,True,False]).iloc[0]
+    rows["_atm_distance"]=(rows["Strike"]-float(spot)).abs()
+    chosen=rows.sort_values(["_delta_penalty","_atm_distance","spread_pct",f"{side} Vol"],ascending=[True,True,True,False]).iloc[0]
     ltp=float(chosen[f"{side} LTP"]); bid=float(chosen[f"{side} Bid"]); ask=float(chosen[f"{side} Ask"])
     sid=chosen.get(f"{side} Security ID")
     entry=ask
