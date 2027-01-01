@@ -203,47 +203,23 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 option_top = a.get("option_contract")
-st.markdown("### Trade levels & option to watch")
-trade_top = st.columns(6)
-if action == "WAIT":
-    for col, label in zip(trade_top[:4], ["Active entry", "Active stop-loss", "Active target 1", "Active target 2"]):
-        col.metric(label, "WAIT")
-else:
-    for col, (label, key) in zip(trade_top[:4], [
-        ("NIFTY entry trigger", "entry_level"),
-        ("NIFTY stop-loss", "stop_level"),
-        ("NIFTY target 1", "target1_level"),
-        ("NIFTY target 2", "target2_level"),
-    ]):
-        value = a.get(key)
-        col.metric(label, f"{value:,.2f}" if value is not None else "—")
-if option_top and option_top.get("status") == "ready":
-    trade_top[4].metric("OPTION TO WATCH", f'{option_top["strike"]:,.0f} {option_top["side"]}')
-    trade_top[5].metric("OPTION BUY ASK", f'{option_top["ask"]:,.2f}')
-    st.caption(f'Candidate: NIFTY {option_top["strike"]:,.0f} {option_top["side"]} · LTP {option_top["ltp"]:,.2f} · Premium stop {option_top["stop_premium"]:,.2f} · Targets {option_top["target1_premium"]:,.2f} / {option_top["target2_premium"]:,.2f} · Spread {option_top["spread_pct"]:.2f}%')
+st.markdown("### One final trade plan")
+trade_top = st.columns(5)
+trade_top[0].metric("DECISION", action)
+for col, label, key in zip(trade_top[1:4], ["NIFTY entry", "Stop-loss", "Final target (2R)"], ["entry_level", "stop_level", "target2_level"]):
+    value = a.get(key) if action != "WAIT" else None
+    col.metric(label, f"{value:,.2f}" if value is not None else "WAIT")
+if option_top and option_top.get("status") == "ready" and action != "WAIT":
+    trade_top[4].metric("OPTION", f'{option_top["strike"]:,.0f} {option_top["side"]}')
+    st.caption(f'Indicative option ask: {option_top["ask"]:,.2f} · Premium stop: {option_top["stop_premium"]:,.2f} · Premium target: {option_top["target2_premium"]:,.2f}.')
 elif action == "WAIT":
-    trade_top[4].metric("OPTION TO WATCH", "WAIT")
-    trade_top[5].metric("BUY PREMIUM", "—")
-    st.info("No option strike is recommended until price, OI and volume confirm a directional setup.")
-    bp, sp = a.get("bull_plan"), a.get("bear_plan")
-    if bp:
-        st.markdown("**Upside breakout · BUY CE watch plan (not active)**")
-        cols = st.columns(4)
-        for col, label, key in zip(cols, ["Entry trigger", "Stop-loss", "Target 1", "Target 2"], ["entry", "stop", "target1", "target2"]):
-            col.metric(label, f'{bp[key]:,.2f}')
-        st.caption("Activate only after a completed 5-minute close above the trigger with bullish EMA/VWAP, supportive PE-side OI and stronger PE volume.")
-    if sp:
-        st.markdown("**Downside breakdown · BUY PE watch plan (not active)**")
-        cols = st.columns(4)
-        for col, label, key in zip(cols, ["Entry trigger", "Stop-loss", "Target 1", "Target 2"], ["entry", "stop", "target1", "target2"]):
-            col.metric(label, f'{sp[key]:,.2f}')
-        st.caption("Activate only after a completed 5-minute close below the trigger with bearish EMA/VWAP, CE-side OI pressure and stronger CE volume.")
+    trade_top[4].metric("OPTION", "WAIT")
+    st.info("No trade. Wait until OI context, price action and volume confirm the same direction.")
 else:
-    trade_top[4].metric("OPTION TO WATCH", "Unavailable")
-    trade_top[5].metric("BUY PREMIUM", "—")
-    st.warning("A directional signal exists, but no option passed the live quote, spread, volume and OI checks. Do not guess a strike.")
+    trade_top[4].metric("OPTION", "Unavailable")
+    st.warning("The index signal is confirmed, but no option passed the quote and liquidity checks. Do not guess a contract.")
 
-st.caption("Index entry/stop/targets are NIFTY spot levels. The option strike is a screened candidate, not an instruction to place an order. Confirm the live quote and liquidity before acting.")
+st.caption("Only the final confirmed plan is shown. Entry, stop-loss and target are NIFTY spot levels; option premium levels are indicative only. No orders are placed.")
 
 m = st.columns(6)
 m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
@@ -268,22 +244,11 @@ with tab_overview:
     q3.metric("Spot candle freshness", f'{a["last_candle_age_seconds"]:.0f}s' if a.get("last_candle_age_seconds") is not None else "Unknown")
     st.markdown("**Price + open-interest interpretation**")
     st.info(a["oi_read"])
-    st.markdown("**Underlying index trade levels**")
-    lv = st.columns(5)
-    for col,(label,key) in zip(lv,[("Entry trigger","entry_level"),("Stop-loss","stop_level"),("Target 1","target1_level"),("Target 2","target2_level"),("ATR","atr")]):
-        val=a.get(key)
-        col.metric(label, f"{val:,.2f}" if val is not None else "—")
-    st.caption("These are NIFTY index levels, not option premiums. A WAIT signal means no setup passed the current confirmation rules.")
-    if a.get("signal") == "WAIT":
-        bp, sp = a.get("bull_plan"), a.get("bear_plan")
-        if bp or sp:
-            st.markdown("**Conditional OI + price + volume plans (not active signals)**")
-            if bp: st.write(f'Upside breakout / CE watch: entry {bp["entry"]:,.2f} · SL {bp["stop"]:,.2f} · T1 {bp["target1"]:,.2f} · T2 {bp["target2"]:,.2f}')
-            if sp: st.write(f'Downside breakdown / PE watch: entry {sp["entry"]:,.2f} · SL {sp["stop"]:,.2f} · T1 {sp["target1"]:,.2f} · T2 {sp["target2"]:,.2f}')
+    st.caption("The single final entry, stop-loss and 2R target are displayed above. This section explains the evidence only; it does not create alternative trade levels.")
     option=a.get("option_contract")
-    st.markdown("**Potential option contract**")
-    if not option:
-        st.info("No option candidate: the current signal is WAIT.")
+    st.markdown("**Selected option contract (only when the final signal is active)**")
+    if not option or a.get("signal") == "WAIT":
+        st.info("No option candidate: the final decision is WAIT.")
     elif option.get("status")!="ready":
         st.warning(option.get("reason","No option contract passed liquidity checks."))
     else:
@@ -358,7 +323,7 @@ with tab_method:
     - **Trend:** 5-minute EMA 9 versus EMA 21.
     - **Price action:** two consecutive completed 5-minute closes beyond the prior three-bar range; the forming candle is excluded.
     - **Trend:** 5-minute EMA 9/21 alignment and spot VWAP alignment.
-    - **Participation:** latest completed 5-minute volume must be at least 1.25x the prior 20-bar average.
+    - **Participation:** latest completed 5-minute volume must be at least 1.50x the prior 20-bar average.
     - **Option positioning:** PCR, highest-OI strikes and nearby CE/PE OI/volume are context filters.
     - **OI limitation:** Dhan previous_oi is a previous-session reference, not live intraday OI buildup; the engine does not pretend otherwise.
     - **Futures context:** nearest resolved futures contract, spot-futures basis, price and volume.
