@@ -172,7 +172,33 @@ basis = future-spot if future is not None and spot is not None else None
 basis_pct = basis/spot*100 if basis is not None and spot else None
 
 hero_title = a["signal"]
-st.markdown(f'<div class="hero"><div class="eyebrow">NIFTY SIGNAL ENGINE · SIX-FILTER CONFLUENCE</div><div class="signal">{hero_title}</div><div class="detail">{a["why"]}</div><div style="margin-top:10px"><span class="pill">Trend: {a.get("trend","Unknown")}</span><span class="pill">Bull score: {a.get("bull_score",0)}/6</span><span class="pill">Bear score: {a.get("bear_score",0)}/6</span><span class="pill">PCR: {a.get("pcr") if a.get("pcr") is not None else "N/A"}</span></div></div>', unsafe_allow_html=True)
+direction = a.get("trend", "SIDEWAYS / INSUFFICIENT DATA")
+action = "BUY CE" if "BUY CE" in hero_title else "BUY PE" if "BUY PE" in hero_title else "WAIT"
+direction_color = "#35c98a" if direction == "BULLISH" else "#f06b7c" if direction == "BEARISH" else "#e4b65c"
+action_color = "#35c98a" if action == "BUY CE" else "#f06b7c" if action == "BUY PE" else "#e4b65c"
+st.markdown(f"""
+<div class="hero">
+  <div class="eyebrow">NIFTY 50 · LIVE MARKET DIRECTION & TRADE SIGNAL</div>
+  <div style="display:flex;gap:22px;flex-wrap:wrap;align-items:center;margin-top:8px">
+    <div style="flex:1;min-width:220px">
+      <div style="font-size:.76rem;letter-spacing:.12em;color:#9bb0ca;font-weight:750">OVERALL MARKET DIRECTION</div>
+      <div style="font-size:2rem;font-weight:900;color:{direction_color}">{direction}</div>
+    </div>
+    <div style="flex:1;min-width:220px">
+      <div style="font-size:.76rem;letter-spacing:.12em;color:#9bb0ca;font-weight:750">OPTIONS ACTION</div>
+      <div style="font-size:2rem;font-weight:900;color:{action_color}">{action}</div>
+      <div class="detail">{hero_title}</div>
+    </div>
+  </div>
+  <div class="detail" style="margin-top:12px">{a["why"]}</div>
+  <div style="margin-top:10px">
+    <span class="pill">Bull score: {a.get("bull_score",0)}/6</span>
+    <span class="pill">Bear score: {a.get("bear_score",0)}/6</span>
+    <span class="pill">PCR: {a.get("pcr") if a.get("pcr") is not None else "N/A"}</span>
+    <span class="pill">Trend confirmation required</span>
+  </div>
+</div>
+""", unsafe_allow_html=True)
 
 m = st.columns(6)
 m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
