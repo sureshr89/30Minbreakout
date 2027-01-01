@@ -11,15 +11,19 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
     if five.index.tz is not None:
         start = start.tz_localize("Asia/Kolkata") if start.tzinfo is None else start.tz_convert("Asia/Kolkata")
         end = end.tz_localize("Asia/Kolkata") if end.tzinfo is None else end.tz_convert("Asia/Kolkata")
-    five = five[(five.index >= start) & (five.index < end)]
     if five.empty:
         return pd.DataFrame()
     trades = []
     i = 21
     while i < len(five):
         bar_time = five.index[i]
+        if bar_time < start:
+            i += 1
+            continue
+        if bar_time >= end:
+            break
         bar_end = bar_time + pd.Timedelta(minutes=5)
-        refs = thirty[thirty.index + pd.Timedelta(minutes=30) <= bar_time]
+        refs = thirty[(thirty.index.date == bar_time.date()) & (thirty.index + pd.Timedelta(minutes=30) <= bar_time)]
         if len(refs) < 9:
             i += 1
             continue
