@@ -453,12 +453,15 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         # Older session pivots can create an unnecessarily wide stop and hide
         # an otherwise useful nearby breakout level.
         recent_prior_lows = [v for i, v in swing_lows
-                             if max(0, swing_i - 12) <= i < swing_i and v < buy_trigger]
+                             if i >= max(0, len(bars) - 13) and v < buy_trigger]
         if recent_prior_lows:
             structural_low = max(recent_prior_lows)
         else:
-            local_lows = bars["low"].iloc[max(0, swing_i - 8):swing_i]
-            structural_low = float(local_lows.max()) if not local_lows.empty else None
+            # Use the nearest completed 5m support from the recent intraday window,
+            # including pullbacks after the resistance pivot.
+            local_lows = bars["low"].tail(8)
+            below_trigger = local_lows[local_lows < buy_trigger]
+            structural_low = float(below_trigger.max()) if not below_trigger.empty else None
         buy_stop = (structural_low - max(0.03 * atr, 0.5)) if structural_low is not None else None
         buy_risk = buy_trigger - buy_stop if buy_stop is not None else float("inf")
         targets = [v for _, v in swing_highs if v > buy_trigger]
@@ -498,12 +501,15 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         sell_trigger = swing - max(0.05 * atr, 0.5)
         # Mirror the BUY logic: use the nearest recent completed 5m swing high.
         recent_prior_highs = [v for i, v in swing_highs
-                              if max(0, swing_i - 12) <= i < swing_i and v > sell_trigger]
+                              if i >= max(0, len(bars) - 13) and v > sell_trigger]
         if recent_prior_highs:
             structural_high = min(recent_prior_highs)
         else:
-            local_highs = bars["high"].iloc[max(0, swing_i - 8):swing_i]
-            structural_high = float(local_highs.min()) if not local_highs.empty else None
+            # Use the nearest completed 5m resistance from the recent intraday window,
+            # including rebounds after the support pivot.
+            local_highs = bars["high"].tail(8)
+            above_trigger = local_highs[local_highs > sell_trigger]
+            structural_high = float(above_trigger.min()) if not above_trigger.empty else None
         sell_stop = (structural_high + max(0.03 * atr, 0.5)) if structural_high is not None else None
         sell_risk = sell_stop - sell_trigger if sell_stop is not None else float("inf")
         targets = [v for _, v in swing_lows if v < sell_trigger]
