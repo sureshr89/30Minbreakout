@@ -90,7 +90,7 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multi
     risk_points = close - sl if side == "BUY" else sl - close
     if risk_points <= 0:
         return None
-    qty = max(1, int(lot_size)) if kind.upper() == "INDEX" else int(risk_cap // risk_points)
+    qty = 1 if kind.upper() == "INDEX" else int(risk_cap // risk_points)
     if qty < 1:
         return None
     target = close + 2*risk_points if side == "BUY" else close - 2*risk_points
