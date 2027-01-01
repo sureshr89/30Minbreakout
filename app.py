@@ -94,16 +94,14 @@ def refresh_nifty():
         spot_value = float(spot_df["close"].iloc[-1]) if not spot_df.empty else chain_spot
         progress.progress(.60, text="Spot data loaded")
         status.write("Resolving and loading the nearest NIFTY futures contract…")
-        future_row = resolve_near_future("NIFTY", "NSE")
+        future_row = None
         future_df = pd.DataFrame()
         future_error = None
-        if future_row:
-            try:
-                future_df = fetch_minutes(dhan, future_row, lookback_days=5)
-            except Exception as fe:
-                future_error = str(fe)
-        else:
-            future_error = "No current NIFTY futures contract was resolved from the Dhan instrument master."
+        try:
+            future_row = resolve_near_future("NIFTY", "NSE")
+            future_df = fetch_minutes(dhan, future_row, lookback_days=5)
+        except Exception as fe:
+            future_error = f"{type(fe).__name__}: {fe}"
         progress.progress(.78, text="Futures lookup complete")
         analysis = analyse_chain(chain, spot_value, spot_df)
         analysis["option_contract"] = select_option_contract(chain, analysis["signal"], spot_value)
