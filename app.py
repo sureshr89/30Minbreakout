@@ -18,8 +18,10 @@ st.markdown("""
 :root { color-scheme: dark; }
 .stApp { background: radial-gradient(ellipse at 15% 0%, #14243a 0%, #0a1220 48%, #080e19 100%); color: #e8eef8; }
 .block-container { max-width: 1500px; padding: 1.8rem 1rem 1.5rem; }
-h1 { font-size: 1.8rem !important; font-weight: 850 !important; color: #f5f8ff; margin-bottom: .15rem !important; }
-h3 { margin-top: .15rem !important; margin-bottom: .55rem !important; }
+h1 { font-size: 1.8rem !important; font-weight: 850 !important; color: #f5f8ff; margin: 0 !important; }
+[data-testid="stHeadingWithActionElements"]:has(h1) { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+h3 { margin: 0 0 .45rem !important; }
+[data-testid="stHeadingWithActionElements"]:has(h3) { margin-top: 0 !important; padding-top: 0 !important; }
 .market-index-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .market-index-card { border: 1px solid #344760; border-radius: 12px; padding: 11px 12px; min-height: 112px; background: linear-gradient(145deg,#14243a,#101b2b); min-width: 0; }
 .market-index-card.green { border: 1.5px solid #20f078; background: linear-gradient(145deg,#123c30,#102a29); animation: marketGreenBlink 1.35s infinite; }
@@ -39,8 +41,10 @@ h3 { margin-top: .15rem !important; margin-bottom: .55rem !important; }
 .prayer { margin-top: 1.5rem; padding: .9rem .6rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); }
 @media (max-width: 700px) {
   .block-container { padding: 2.1rem .5rem 1rem !important; }
-  h1 { font-size: 1.45rem !important; margin-top: .25rem !important; margin-bottom: .1rem !important; }
-  h3 { margin-top: .1rem !important; margin-bottom: .45rem !important; }
+  h1 { font-size: 1.45rem !important; margin: 0 !important; }
+  [data-testid="stHeadingWithActionElements"]:has(h1) { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+  h3 { margin: 0 0 .4rem !important; }
+  [data-testid="stHeadingWithActionElements"]:has(h3) { margin-top: 0 !important; padding-top: 0 !important; }
   .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .market-index-card { padding: 9px 8px; min-height: 92px; border-radius: 10px; }
   .market-index-name { font-size: .67rem; }
