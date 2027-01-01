@@ -9,7 +9,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect, fetch_minutes
-from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, calculate_intraday_levels, resolve_near_future, select_option_contract
+from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, calculate_intraday_levels, prepare_historical_swing_levels, resolve_near_future, select_option_contract
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -113,7 +113,7 @@ def refresh_nifty():
         status.write("Loading NIFTY spot candles…")
         spot_row = {"symbol":"NIFTY", "security_id":"13", "exchange_segment":"IDX_I",
                     "instrument_type":"INDEX", "kind":"INDEX", "lot_size":1}
-        spot_df = fetch_minutes(dhan, spot_row, lookback_days=5)
+        spot_df = fetch_minutes(dhan, spot_row, lookback_days=14)
         spot_value = float(spot_df["close"].iloc[-1]) if not spot_df.empty else chain_spot
         progress.progress(.60, text="Spot data loaded")
         status.write("Resolving and loading the nearest NIFTY futures contract…")
@@ -122,7 +122,7 @@ def refresh_nifty():
         future_error = None
         try:
             future_row = resolve_near_future("NIFTY", "NSE")
-            future_df = fetch_minutes(dhan, future_row, lookback_days=5, include_oi=True)
+            future_df = fetch_minutes(dhan, future_row, lookback_days=14, include_oi=True)
         except Exception as fe:
             future_error = f"{type(fe).__name__}: {fe}"
         progress.progress(.78, text="Futures lookup complete")
@@ -150,9 +150,18 @@ def refresh_nifty():
             }
         spot_refs = make_session_refs(spot_df)
         future_refs = make_session_refs(future_df)
-        analysis["spot_levels"] = calculate_intraday_levels(
+        # Calculate confirmation metrics, then replace all trade prices with fixed prior-session swing levels.
+        context_levels = calculate_intraday_levels(
             spot_df, spot_value, chain, oi_candles=future_df,
             confirmation_candles=spot_df, volume_candles=future_df, session_levels=spot_refs)
+        historical_levels = prepare_historical_swing_levels(spot_df, spot_value, lookback_sessions=10)
+        context_levels.update({k: historical_levels[k] for k in (
+            "buy_above", "buy_sl", "buy_target", "sell_below", "sell_sl", "sell_target",
+            "buy_state", "sell_state", "buy_reason", "sell_reason", "historical_levels", "reason"
+        )})
+        context_levels["buy_target_type"] = "next historical swing"
+        context_levels["sell_target_type"] = "next historical swing"
+        analysis["spot_levels"] = context_levels
         future_value = float(future_df["close"].iloc[-1]) if not future_df.empty else None
         analysis["future_levels"] = calculate_intraday_levels(
             future_df, future_value, chain, oi_candles=future_df,
