@@ -351,7 +351,7 @@ if not active_trigger:
     if not spot_buy_triggered and not spot_sell_triggered:
         st.warning("PRIMARY DECISION: WAIT — no confirmed NIFTY SPOT breakout/breakdown. Ignore any futures-only TRIGGERED status for entry.")
     else:
-        st.warning("PRIMARY DECISION: WAIT — spot crossed a level, but volume, 15-minute structure or spot/futures alignment did not pass confirmation.")
+        st.warning("PRIMARY DECISION: WAIT — the 5-minute level was crossed, but participation confirmation was insufficient.")
 else:
     st.success("PRIMARY DECISION: Confirmed NIFTY SPOT signal. Futures are supporting context only.")
 
@@ -388,7 +388,7 @@ if trigger_side:
 elif active_trigger:
     st.warning("Confirmed spot signal is retained, but the option chain is older than 120 seconds. Waiting for fresh quotes; do not use stale contract prices.")
 else:
-    st.info("No fully confirmed NIFTY SPOT trigger. Contract shortlist is withheld until the completed 5m breakout, volume, 15m structure and spot/futures alignment all agree.")
+    st.info("No completed NIFTY SPOT 5-minute level break with adequate participation. The 15-minute trend and futures alignment are context, not entry vetoes.")
 with st.expander("Futures context only — not the NIFTY entry signal", expanded=False):
     st.info("Use NIFTY SPOT levels and the main confirmed-signal panel for the trade decision. Futures levels below are supporting context only; a futures TRIGGERED status does not authorize a CE/PE entry.")
     show_level_set("NIFTY FUTURES (CONTEXT ONLY)", future_levels or {})
