@@ -473,12 +473,12 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     result["buy_state"] = "WAITING"
     result["sell_state"] = "WAITING"
     if buy_level is not None:
-        if last_close >= buy_level and prior_close < buy_level:
+        if last_close >= buy_level:
             result["buy_state"] = "TRIGGERED"
         elif abs(price - buy_level) <= near_distance:
             result["buy_state"] = "APPROACHING"
     if sell_level is not None:
-        if last_close <= sell_level and prior_close > sell_level:
+        if last_close <= sell_level:
             result["sell_state"] = "TRIGGERED"
         elif abs(price - sell_level) <= near_distance:
             result["sell_state"] = "APPROACHING"
