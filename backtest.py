@@ -1,7 +1,7 @@
 import pandas as pd
-from engine import resample_candles, last_swing, _indicators
+from engine import resample_candles, last_swing, _indicators, previous_day_and_today_open
 
-def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
+def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
                  volume_multiple=1.5, costs_per_trade=0.0, lot_size=1):
     """One valid trade maximum per instrument per day; no trade means no SL/target. Stop wins same-bar collisions."""
     five, thirty = resample_candles(minute_df)
@@ -38,10 +38,16 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
         close = float(bar["close"])
         avg_vol = float(five.iloc[i-20:i]["volume"].mean())
         vol_ratio = float(bar["volume"] / avg_vol) if avg_vol > 0 else 0.0
+        prev_day_close, today_open = previous_day_and_today_open(minute_df, trade_day)
+        if prev_day_close is None or today_open is None:
+            i += 1
+            continue
         long_filter = (ref["open"] > ref["ema9"] and ref["close"] > ref["ema9"] and
-                       ref["open"] > ref["vwap_open"] and ref["close"] > ref["vwap_close"])
+                       ref["open"] > ref["vwap_open"] and ref["close"] > ref["vwap_close"] and
+                       ref["close"] > prev_day_close and ref["close"] > today_open)
         short_filter = (ref["open"] < ref["ema9"] and ref["close"] < ref["ema9"] and
-                        ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"])
+                        ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"] and
+                        ref["close"] < prev_day_close and ref["close"] < today_open)
         side = None
         if vol_ratio >= volume_multiple and long_filter and close > ref["high"] and prev_close <= ref["high"]:
             side = "BUY"
