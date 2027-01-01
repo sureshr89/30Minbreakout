@@ -336,11 +336,16 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             swing_highs.append((i, float(highs[i])))
         if lows[i] <= min(lows[i-2:i]) and lows[i] < min(lows[i+1:i+3]):
             swing_lows.append((i, float(lows[i])))
-    # Build candidate levels from the prior completed close, not the latest price.
-    # This keeps a crossed swing visible long enough for the completed candle to trigger it.
+    # Select nearby completed 5m swing levels around LIVE spot, not only levels
+    # that remain unbroken relative to the previous close. This keeps a recently
+    # crossed level visible for context/retest while trigger status still requires
+    # a fresh completed-candle cross below.
     prior_completed_close = float(bars["close"].iloc[-2])
-    upper = [(i, v) for i, v in swing_highs if prior_completed_close < v <= prior_completed_close + max_gap]
-    lower = [(i, v) for i, v in swing_lows if prior_completed_close - max_gap <= v < prior_completed_close]
+    current_completed_close = float(bars["close"].iloc[-1])
+    lower_edge = price - max_gap
+    upper_edge = price + max_gap
+    upper = [(i, v) for i, v in swing_highs if lower_edge <= v <= upper_edge]
+    lower = [(i, v) for i, v in swing_lows if lower_edge <= v <= upper_edge]
 
     # Session references are confirmation/context only; they never create triggers, stops or targets.
     refs = session_levels or {}
@@ -350,12 +355,17 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             return value if pd.notna(value) and value > 0 else None
         except (TypeError, ValueError):
             return None
-    if not upper:
-        v = float(bars["high"].tail(6).max())
-        if prior_completed_close < v <= prior_completed_close + max_gap: upper = [(len(bars)-1, v)]
-    if not lower:
-        v = float(bars["low"].tail(6).min())
-        if prior_completed_close - max_gap <= v < prior_completed_close: lower = [(len(bars)-1, v)]
+    # If no confirmed pivot is nearby, use a recent completed 5m range edge.
+    # Exclude the latest candle so the level is not simply the current candle's extreme.
+    recent_range = bars.iloc[-7:-1] if len(bars) >= 7 else bars.iloc[:-1]
+    if not upper and not recent_range.empty:
+        v = float(recent_range["high"].max())
+        if lower_edge <= v <= upper_edge:
+            upper = [(len(bars)-2, v)]
+    if not lower and not recent_range.empty:
+        v = float(recent_range["low"].min())
+        if lower_edge <= v <= upper_edge:
+            lower = [(len(bars)-2, v)]
 
     result = dict(empty)
     result["atr"] = atr
@@ -538,11 +548,15 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             result["buy_state"] = "TRIGGERED"
         elif last_close < buy_level and abs(price - buy_level) <= near_distance:
             result["buy_state"] = "APPROACHING"
+        elif last_close >= buy_level:
+            result["buy_state"] = "ALREADY ABOVE — WAIT RETEST"
     if sell_level is not None:
         if prior_close > sell_level >= last_close:
             result["sell_state"] = "TRIGGERED"
         elif last_close > sell_level and abs(price - sell_level) <= near_distance:
             result["sell_state"] = "APPROACHING"
+        elif last_close <= sell_level:
+            result["sell_state"] = "ALREADY BELOW — WAIT RETEST"
     result["buy_confirmations"] = {
         "15m": result["structure_15m"],
         "volume": result["volume_read"],
