@@ -205,14 +205,18 @@ st.markdown(f"""
 option_top = a.get("option_contract")
 st.markdown("### Trade levels & option to watch")
 trade_top = st.columns(6)
-for col, (label, key) in zip(trade_top[:4], [
-    ("NIFTY entry trigger", "entry_level"),
-    ("NIFTY stop-loss", "stop_level"),
-    ("NIFTY target 1", "target1_level"),
-    ("NIFTY target 2", "target2_level"),
-]):
-    value = a.get(key)
-    col.metric(label, f"{value:,.2f}" if value is not None else "—")
+if action == "WAIT":
+    for col, label in zip(trade_top[:4], ["Active entry", "Active stop-loss", "Active target 1", "Active target 2"]):
+        col.metric(label, "WAIT")
+else:
+    for col, (label, key) in zip(trade_top[:4], [
+        ("NIFTY entry trigger", "entry_level"),
+        ("NIFTY stop-loss", "stop_level"),
+        ("NIFTY target 1", "target1_level"),
+        ("NIFTY target 2", "target2_level"),
+    ]):
+        value = a.get(key)
+        col.metric(label, f"{value:,.2f}" if value is not None else "—")
 if option_top and option_top.get("status") == "ready":
     trade_top[4].metric("OPTION TO WATCH", f'{option_top["strike"]:,.0f} {option_top["side"]}')
     trade_top[5].metric("OPTION BUY ASK", f'{option_top["ask"]:,.2f}')
@@ -222,12 +226,18 @@ elif action == "WAIT":
     trade_top[5].metric("BUY PREMIUM", "—")
     st.info("No option strike is recommended until price, OI and volume confirm a directional setup.")
     bp, sp = a.get("bull_plan"), a.get("bear_plan")
-    if bp or sp:
-        st.markdown("**Conditional levels — wait for confirmation; these are not active trade signals**")
-        if bp:
-            st.caption(f'BUY CE watch only after upside breakout: Entry {bp["entry"]:,.2f} · SL {bp["stop"]:,.2f} · T1 {bp["target1"]:,.2f} · T2 {bp["target2"]:,.2f}. Confirm bullish EMA/VWAP, PE-side OI support and stronger PE volume.')
-        if sp:
-            st.caption(f'BUY PE watch only after downside breakdown: Entry {sp["entry"]:,.2f} · SL {sp["stop"]:,.2f} · T1 {sp["target1"]:,.2f} · T2 {sp["target2"]:,.2f}. Confirm bearish EMA/VWAP, CE-side OI pressure and stronger CE volume.')
+    if bp:
+        st.markdown("**Upside breakout · BUY CE watch plan (not active)**")
+        cols = st.columns(4)
+        for col, label, key in zip(cols, ["Entry trigger", "Stop-loss", "Target 1", "Target 2"], ["entry", "stop", "target1", "target2"]):
+            col.metric(label, f'{bp[key]:,.2f}')
+        st.caption("Activate only after a completed 5-minute close above the trigger with bullish EMA/VWAP, supportive PE-side OI and stronger PE volume.")
+    if sp:
+        st.markdown("**Downside breakdown · BUY PE watch plan (not active)**")
+        cols = st.columns(4)
+        for col, label, key in zip(cols, ["Entry trigger", "Stop-loss", "Target 1", "Target 2"], ["entry", "stop", "target1", "target2"]):
+            col.metric(label, f'{sp[key]:,.2f}')
+        st.caption("Activate only after a completed 5-minute close below the trigger with bearish EMA/VWAP, CE-side OI pressure and stronger CE volume.")
 else:
     trade_top[4].metric("OPTION TO WATCH", "Unavailable")
     trade_top[5].metric("BUY PREMIUM", "—")
