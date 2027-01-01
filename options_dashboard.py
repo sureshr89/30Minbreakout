@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 from datetime import datetime, timedelta
 from dhan_client import fetch_minutes
+from engine import resample_candles
 
 INDEXES = {
     "NIFTY": {"id": 13, "segment": "IDX_I", "exchange": "NSE"},
@@ -134,7 +135,8 @@ def analyse_chain(df, spot, spot_candles):
     vol = d["volume"].clip(lower=0)
     vwap = float((((d["high"] + d["low"] + d["close"]) / 3) * vol).sum() / vol.sum()) if vol.sum() > 0 else None
 
-    # Keep only 5-minute buckets whose full 5-minute interval has elapsed.
+    # Build 5-minute bars from Dhan minute candles, then keep only completed bars.
+    bars_all, _ = resample_candles(d)
     # Blindly dropping the last bucket loses a valid completed bar at exact boundaries.
     if len(bars_all):
         idx_tz = bars_all.index.tz
