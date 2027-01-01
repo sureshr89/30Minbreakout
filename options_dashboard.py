@@ -15,7 +15,19 @@ def get_expiries(dhan, cfg):
     r = dhan.expiry_list(under_security_id=cfg["id"], under_exchange_segment=cfg["segment"])
     if not isinstance(r, dict) or r.get("status") != "success":
         raise RuntimeError(f"Expiry API error: {r}")
-    return r.get("data") or []
+    data = r.get("data")
+    # Dhan documents data as a list of YYYY-MM-DD expiry strings.
+    # Normalize defensive SDK/response variants and fail with a useful message.
+    if isinstance(data, dict):
+        data = data.get("data") or data.get("expiries") or data.get("expiry_dates") or []
+    if isinstance(data, str):
+        data = [data]
+    if not isinstance(data, (list, tuple)):
+        raise RuntimeError(f"Unexpected expiry-list data type: {type(data).__name__}; response keys: {list(r.keys())}")
+    expiries = sorted({str(item)[:10] for item in data if item})
+    if not expiries:
+        raise RuntimeError(f"Dhan returned no expiry dates. Response: {r}")
+    return expiries
 
 def get_chain(dhan, cfg, expiry):
     r = dhan.option_chain(under_security_id=cfg["id"], under_exchange_segment=cfg["segment"], expiry=expiry)
