@@ -16,7 +16,7 @@ st.markdown("""
 </style>""", unsafe_allow_html=True)
 st.title("📈 BREAKOUT PRO")
 st.caption("DHANHQ · NSE STOCK & INDEX SCANNER · SIGNAL ONLY — NO ORDERS")
-STRATEGY_VERSION = "v4-nifty-direction-aligned-risk2000"
+STRATEGY_VERSION = "v5-first-qualified-30m-nifty-aligned-risk2000"
 if st.session_state.get("bt_strategy_version") != STRATEGY_VERSION:
     for key in ("bt_trades", "bt_errors", "bt_period"):
         st.session_state.pop(key, None)
