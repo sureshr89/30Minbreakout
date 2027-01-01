@@ -103,46 +103,6 @@ if st.session_state.get("market_cards_error"):
 
 st.caption("Auto-refreshes every 1 minute · Data source: Dhan")
 
-# NSE cash-stock breadth is cached for five minutes to avoid repeatedly
-# requesting 50 symbols from Dhan on every one-minute page refresh.
-breadth_cache_seconds = 60 if st.session_state.get("nse_breadth_errors") else 300
-if "nse_breadth_at" not in st.session_state or time.time() - st.session_state.get("nse_breadth_at", 0) >= breadth_cache_seconds:
-    try:
-        if "dhan" not in locals():
-            dhan = connect()
-        with st.spinner("Loading NSE stock OHLC and volume…"):
-            bullish_stocks, bearish_stocks, breadth_errors = scan_open_close_breadth(dhan)
-        st.session_state.nse_bullish_stocks = bullish_stocks
-        st.session_state.nse_bearish_stocks = bearish_stocks
-        st.session_state.nse_breadth_errors = breadth_errors
-    except Exception as exc:
-        st.session_state.nse_bullish_stocks = pd.DataFrame()
-        st.session_state.nse_bearish_stocks = pd.DataFrame()
-        st.session_state.nse_breadth_errors = [f"{type(exc).__name__}: {exc}"]
-    st.session_state.nse_breadth_at = time.time()
-
-bullish_table = st.session_state.get("nse_bullish_stocks")
-with st.expander("NSE STOCKS ABOVE BOTH · BULLISH", expanded=False):
-    st.caption("LTP above today's open and previous trading day's close.")
-    if bullish_table is not None and not bullish_table.empty:
-        st.dataframe(bullish_table, use_container_width=True, hide_index=True)
-    else:
-        st.info("No stocks currently meet both bullish conditions, or Dhan data is unavailable.")
-
-bearish_table = st.session_state.get("nse_bearish_stocks")
-with st.expander("NSE STOCKS BELOW BOTH · BEARISH", expanded=False):
-    st.caption("LTP below today's open and previous trading day's close.")
-    if bearish_table is not None and not bearish_table.empty:
-        st.dataframe(bearish_table, use_container_width=True, hide_index=True)
-    else:
-        st.info("No stocks currently meet both bearish conditions, or Dhan data is unavailable.")
-
-breadth_errors = st.session_state.get("nse_breadth_errors", [])
-if breadth_errors:
-    with st.expander(f"NSE data unavailable ({len(breadth_errors)})"):
-        st.write(breadth_errors)
-st.caption("NSE stock tables refresh every 5 minutes · OHLC and cumulative today's volume from Dhan.")
-
 mantras = [
     ("ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "Lord Ganesha"),
     ("ॐ श्रीं महालक्ष्म्यै नमः", "Om Shreem Mahalakshmyai Namah", "Goddess Mahalakshmi"),
