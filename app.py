@@ -68,7 +68,8 @@ if "nifty360_result" not in st.session_state:
 if "nifty360_expiries" not in st.session_state:
     st.session_state.nifty360_expiries = []
 if "nifty360_last_signal" not in st.session_state:
-    st.session_state.nifty360_last_signal = "WAIT"
+    # None prevents an alert on the first page load; alerts only on later WAIT -> BUY transitions.
+    st.session_state.nifty360_last_signal = None
 
 def refresh_nifty():
     cfg = INDEXES["NIFTY"]
@@ -130,7 +131,8 @@ def refresh_nifty():
                          "updated":datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST")})
         st.session_state.nifty360_result = analysis
         sig = analysis["signal"]
-        if sig != "WAIT" and sig != st.session_state.nifty360_last_signal:
+        previous_sig = st.session_state.nifty360_last_signal
+        if previous_sig is not None and sig != "WAIT" and sig != previous_sig:
             st.session_state.nifty360_new_alert = True
         st.session_state.nifty360_last_signal = sig
         st.session_state.nifty360_error = None
@@ -260,6 +262,10 @@ with tab_overview:
     c2.metric("5-min ATR", f'{a["atr"]:,.2f}' if a.get("atr") is not None else "—")
     c3.metric("Near-ATM CE OI change", f'{a["near_ce_change"]:+,.0f}')
     c4.metric("Near-ATM PE OI change", f'{a["near_pe_change"]:+,.0f}')
+    q1, q2, q3 = st.columns(3)
+    q1.metric("Completed 5-min bars", f'{a.get("completed_5m_bars", 0)}/25')
+    q2.metric("Latest volume / 20-bar avg", f'{a["volume_ratio"]:.2f}x' if a.get("volume_ratio") is not None else "Not ready")
+    q3.metric("Spot candle freshness", f'{a["last_candle_age_seconds"]:.0f}s' if a.get("last_candle_age_seconds") is not None else "Unknown")
     st.markdown("**Price + open-interest interpretation**")
     st.info(a["oi_read"])
     st.markdown("**Underlying index trade levels**")
