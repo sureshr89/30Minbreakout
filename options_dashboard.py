@@ -445,6 +445,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     else:
         result["sell_reason"] = "SELL levels withheld: no confirmed swing low within the nearby intraday range."
 
+    result["structure_5m"] = (
+        "Rising" if rising_structure else "Falling" if falling_structure else "Mixed"
+    )
+
     # Confirmation context: 15m structure, spot/futures alignment, OI and session references.
     confirm_bars = completed_bars(confirmation_candles) if confirmation_candles is not None else bars
     if confirm_bars.empty:
