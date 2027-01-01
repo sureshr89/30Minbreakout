@@ -2,7 +2,7 @@ import pandas as pd
 from engine import resample_candles, last_swing, _indicators, previous_day_and_today_open
 
 def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
-                 volume_multiple=1.5, costs_per_trade=0.0, lot_size=1):
+                 volume_multiple=1.5, costs_per_trade=0.0, lot_size=1, nifty_df=None):
     """One valid trade maximum per instrument per day; no trade means no SL/target. Stop wins same-bar collisions."""
     five, thirty = resample_candles(minute_df)
     thirty = _indicators(thirty)
@@ -15,6 +15,10 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
         return pd.DataFrame()
     trades = []
     traded_days = set()  # Maximum one valid entry per instrument per trading day.
+    nifty_thirty = None
+    if nifty_df is not None and not nifty_df.empty:
+        _, nifty_thirty = resample_candles(nifty_df)
+        nifty_thirty = _indicators(nifty_thirty)
     i = 21
     while i < len(five):
         bar_time = five.index[i]
@@ -39,6 +43,18 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
         avg_vol = float(five.iloc[i-20:i]["volume"].mean())
         vol_ratio = float(bar["volume"] / avg_vol) if avg_vol > 0 else 0.0
         prev_day_close, today_open = previous_day_and_today_open(minute_df, trade_day)
+        # Stock/index entries must agree with the latest completed NIFTY 30-minute direction candle.
+        benchmark_ok_buy = benchmark_ok_sell = True
+        if str(symbol).upper() != "NIFTY":
+            benchmark_ok_buy = benchmark_ok_sell = False
+            if nifty_thirty is not None:
+                nrefs = nifty_thirty[(nifty_thirty.index.date == trade_day) &
+                                     (nifty_thirty.index + pd.Timedelta(minutes=30) <= bar_time)]
+                nprev, nopen = previous_day_and_today_open(nifty_df, trade_day)
+                if len(nrefs) and nprev is not None and nopen is not None:
+                    nref = nrefs.iloc[-1]
+                    benchmark_ok_buy = float(nref["close"]) > nprev and float(nref["close"]) > nopen
+                    benchmark_ok_sell = float(nref["close"]) < nprev and float(nref["close"]) < nopen
         if prev_day_close is None or today_open is None:
             i += 1
             continue
@@ -49,9 +65,9 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
                         ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"] and
                         ref["close"] < prev_day_close and ref["close"] < today_open)
         side = None
-        if vol_ratio >= volume_multiple and long_filter and close > ref["high"] and prev_close <= ref["high"]:
+        if vol_ratio >= volume_multiple and long_filter and benchmark_ok_buy and close > ref["high"] and prev_close <= ref["high"]:
             side = "BUY"
-        elif vol_ratio >= volume_multiple and short_filter and close < ref["low"] and prev_close >= ref["low"]:
+        elif vol_ratio >= volume_multiple and short_filter and benchmark_ok_sell and close < ref["low"] and prev_close >= ref["low"]:
             side = "SELL"
         if side is None:
             i += 1
