@@ -425,4 +425,20 @@ if st.session_state.get("nifty360_new_alert", False):
         st.toast("NIFTY market levels refreshed.", icon="📈")
     st.session_state.nifty360_new_alert = False
 
-st.caption("NIFTY 50 only · Intraday reference-level workspace · Not investment advice · Market data timestamps and availability are provider-dependent.")
+# A small devotional footer rotates with the 60-second dashboard refresh.
+mantras = [
+    ("ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "Lord Ganesha"),
+    ("ॐ श्रीं महालक्ष्म्यै नमः", "Om Shreem Mahalakshmyai Namah", "Goddess Mahalakshmi"),
+]
+mantra_index = int(datetime.now(IST).timestamp() // 60) % len(mantras)
+devanagari, transliteration, deity = mantras[mantra_index]
+st.markdown(
+    f"""<div style="margin-top:1.5rem;padding:1rem;border:1px solid #8b7440;border-radius:12px;text-align:center;background:linear-gradient(110deg,#211a12,#172033);">
+    <div style="font-size:0.78rem;letter-spacing:0.12em;color:#d9b96e;">🙏 DAILY PRAYER</div>
+    <div style="font-size:1.45rem;font-weight:700;color:#ffe2a0;margin:0.35rem 0;">{devanagari}</div>
+    <div style="font-size:0.9rem;color:#e8d5b2;">{transliteration} · {deity}</div>
+    </div>""",
+    unsafe_allow_html=True,
+)
+st.caption("A devotional reminder for wisdom and prosperity; market outcomes are never guaranteed. " +
+           "NIFTY 50 only · Intraday reference-level workspace · Not investment advice · Market data timestamps and availability are provider-dependent.")
