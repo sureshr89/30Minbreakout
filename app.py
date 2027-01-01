@@ -18,7 +18,7 @@ st.markdown("""
 <style>
 :root { color-scheme: dark; }
 .stApp { background: radial-gradient(ellipse at 15% 0%, #14243a 0%, #0a1220 48%, #080e19 100%); color: #e8eef8; }
-.block-container { max-width: 1500px; padding: 2.4rem 1rem 2.8rem; }
+.block-container { max-width: 1500px; padding: 2.4rem 1rem 4.5rem; }
 .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .75rem !important; }
 .stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .35rem !important; }
 p, li { line-height: 1.55 !important; }
@@ -45,7 +45,7 @@ h3 { margin: 0 0 .45rem !important; }
 .market-index-meta { color: #9aabc2; font-size: .68rem; line-height: 1.5; margin-top: 7px; }
 .prayer { margin-top: 1.5rem; padding: .9rem .6rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); }
 @media (max-width: 700px) {
-  .block-container { padding: 2.8rem .65rem 2.5rem !important; }
+  .block-container { padding: 2.8rem .65rem 4.5rem !important; }
   .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .6rem !important; }
   .stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .25rem !important; }
   h1 { font-size: 1.45rem !important; margin: 0 !important; line-height: 1.2 !important; }
