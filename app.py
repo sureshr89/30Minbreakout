@@ -151,13 +151,14 @@ if (analysis_due or manual_refresh) and (
         st.session_state.option_analysis_error = f"{type(exc).__name__}: {exc}"
         st.session_state.option_analysis_at = time.time()
 
-def liquid_sell_strike(chain, side, spot):
-    """Return an OTM short option only when live quote/liquidity checks pass."""
+def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None):
+    """Select one independently liquid OTM option leg; never return a partial strategy."""
     required = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask", f"{side} Vol", f"{side} OI"]
     if chain is None or any(col not in chain.columns for col in required) or spot is None:
         return None
-    z = chain[required + ([f"{side} Delta"] if f"{side} Delta" in chain.columns else [])].copy()
-    for col in required[1:] + ([f"{side} Delta"] if f"{side} Delta" in z.columns else []):
+    extra = [f"{side} Delta"] if f"{side} Delta" in chain.columns else []
+    z = chain[required + extra].copy()
+    for col in required[1:] + extra:
         z[col] = pd.to_numeric(z[col], errors="coerce")
     z = z.dropna(subset=required)
     z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
@@ -166,18 +167,32 @@ def liquid_sell_strike(chain, side, spot):
     mid = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
     z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / mid.replace(0, pd.NA)
     z = z[z["spread_pct"] <= 0.03]
-    z = z[z["Strike"] < spot] if side == "PE" else z[z["Strike"] > spot]
-    if f"{side} Delta" in z.columns:
-        z["abs_delta"] = z[f"{side} Delta"].abs()
-        delta_rows = z[z["abs_delta"].between(0.10, 0.30)]
-        if not delta_rows.empty:
-            z = delta_rows
+    if side == "PE":
+        z = z[z["Strike"] < float(spot)]
+        if role == "hedge" and beyond_strike is not None:
+            z = z[z["Strike"] < float(beyond_strike)]
+    else:
+        z = z[z["Strike"] > float(spot)]
+        if role == "hedge" and beyond_strike is not None:
+            z = z[z["Strike"] > float(beyond_strike)]
     if z.empty:
         return None
-    z = z.sort_values(["spread_pct", f"{side} Vol", f"{side} OI"],
-                      ascending=[True, False, False])
+    delta_col = f"{side} Delta"
+    if role == "short" and delta_col in z.columns:
+        z["abs_delta"] = z[delta_col].abs()
+        preferred = z[z["abs_delta"].between(0.10, 0.30)]
+        if not preferred.empty:
+            z = preferred
+    if role == "hedge":
+        # Choose the nearest farther-OTM protective strike that independently passes liquidity.
+        z["_distance"] = (z["Strike"] - float(beyond_strike)).abs()
+        z = z.sort_values(["_distance", "spread_pct", f"{side} Vol", f"{side} OI"],
+                          ascending=[True, True, False, False])
+    else:
+        z = z.sort_values(["spread_pct", f"{side} Vol", f"{side} OI"],
+                          ascending=[True, False, False])
     row = z.iloc[0]
-    return {"side": side, "strike": float(row["Strike"]),
+    return {"side": side, "role": role, "strike": float(row["Strike"]),
             "ltp": float(row[f"{side} LTP"]), "bid": float(row[f"{side} Bid"]),
             "ask": float(row[f"{side} Ask"]), "volume": int(row[f"{side} Vol"]),
             "oi": int(row[f"{side} OI"]), "spread_pct": float(row["spread_pct"] * 100)}
@@ -231,12 +246,19 @@ if opt:
     spot_for_sell = opt.get("spot")
     sell_legs = []
     if bullish:
-        sell_legs = [liquid_sell_strike(chain_for_sell, "PE", spot_for_sell)]
+        sell_legs = [liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short")]
     elif bearish:
-        sell_legs = [liquid_sell_strike(chain_for_sell, "CE", spot_for_sell)]
+        sell_legs = [liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")]
     elif neutral:
-        # Do not present partial Iron Condor legs as an executable setup.
-        sell_legs = []
+        # Build all four independently liquid legs; suppress the setup if any leg fails.
+        short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")
+        short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short")
+        hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge",
+                                     beyond_strike=short_ce["strike"]) if short_ce else None
+        hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge",
+                                     beyond_strike=short_pe["strike"]) if short_pe else None
+        iron_condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe]
+        sell_legs = iron_condor_legs if all(iron_condor_legs) else []
     sell_legs = [leg for leg in sell_legs if leg is not None]
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
@@ -245,7 +267,16 @@ if opt:
         f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
         unsafe_allow_html=True)
     if neutral:
-        st.info("Mixed five-index direction and neutral checks passed. Complete four-leg Iron Condor pricing is not implemented yet; do not enter a trade from this candidate alone.")
+        if sell_legs:
+            st.markdown("**Four-leg liquid Iron Condor candidate — indicative quotes**")
+            for leg in sell_legs:
+                action = "BUY protective" if leg["role"] == "hedge" else "SELL"
+                indicative = leg["ask"] if leg["role"] == "hedge" else leg["bid"]
+                st.write(f'{action} {leg["side"]} {leg["strike"]:,.0f} · Indicative {("ask" if leg["role"] == "hedge" else "bid")} ₹{indicative:.2f} · LTP ₹{leg["ltp"]:.2f} · Bid ₹{leg["bid"]:.2f} / Ask ₹{leg["ask"]:.2f} · Spread {leg["spread_pct"]:.2f}% · Volume {leg["volume"]:,} · OI {leg["oi"]:,}')
+            st.caption("All four legs independently pass live bid/ask, positive volume and OI, and a maximum 3% bid-ask spread. Short legs prefer 0.10–0.30 absolute delta when supplied. Protective legs are farther OTM than their matching short legs. Recheck all four quotes and available quantities immediately before submitting the broker basket; fills are not guaranteed.")
+            st.warning("This is a four-leg candidate, not a broker execution guarantee. If any leg is missing or only partly filled, check actual filled quantities and manage the resulting exposure before placing anything else.")
+        else:
+            st.warning("No complete four-leg Iron Condor passes the liquidity filter. At least one short or protective leg is unavailable; do not place a partial basket.")
     if bullish or bearish:
         if sell_legs:
             st.markdown("**Liquid sell strike candidate(s) only**")
