@@ -5,10 +5,6 @@ from dhan_client import fetch_minutes
 
 INDEXES = {
     "NIFTY": {"id": 13, "segment": "IDX_I", "exchange": "NSE"},
-    "BANKNIFTY": {"id": 25, "segment": "IDX_I", "exchange": "NSE"},
-    "FINNIFTY": {"id": 27, "segment": "IDX_I", "exchange": "NSE"},
-    "MIDCPNIFTY": {"id": 442, "segment": "IDX_I", "exchange": "NSE"},
-    "SENSEX": {"id": 51, "segment": "IDX_I", "exchange": "BSE"},
 }
 
 def get_expiries(dhan, cfg):
