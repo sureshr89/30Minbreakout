@@ -371,9 +371,18 @@ stock_frame = st.session_state.get("nifty50_scan_result")
 if stock_frame is None:
     st.warning("Stock scan is not available: " + st.session_state.get("nifty50_scan_error", "No result returned."))
 else:
+    # Dhan may return no usable rows; never assume an empty frame has columns.
+    required_scan_columns = ["Stock", "Price", "Signal", "Buy above", "Sell below",
+                             "Stop (BUY)", "Target (BUY)", "Stop (SELL)", "Target (SELL)",
+                             "5m volume x", "Futures OI", "Data"]
+    for column in required_scan_columns:
+        if column not in stock_frame.columns:
+            stock_frame[column] = pd.Series(dtype="object")
     confirmed = stock_frame[stock_frame["Signal"].isin(["BUY", "SELL"])]
-    if confirmed.empty:
-        st.info("No stock currently passes the price-break, volume and available futures-OI confirmation checks. Showing the closest monitored stock levels below; WAIT means no confirmed trade.")
+    if stock_frame.empty:
+        st.warning("No NIFTY 50 stock rows could be loaded from Dhan on this scan. NIFTY index analysis remains available. Check the data issues below.")
+    elif confirmed.empty:
+        st.info("No stock currently passes the price-break, volume and available futures-OI confirmation checks. Showing the monitored stock levels below; WAIT means no confirmed trade.")
     else:
         st.markdown("**Top qualifying stock signals**")
         st.dataframe(confirmed.head(5)[["Stock", "Price", "Signal", "Buy above", "Sell below", "Stop (BUY)", "Target (BUY)", "Stop (SELL)", "Target (SELL)", "5m volume x", "Futures OI"]], use_container_width=True, hide_index=True)
