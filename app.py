@@ -116,6 +116,10 @@ st.caption("Auto-refreshes every 1 minute · Data source: Dhan")
 # not live intraday OI buildup.
 now_ist = datetime.now(IST)
 market_minutes = now_ist.hour * 60 + now_ist.minute
+if now_ist.weekday() < 5 and market_minutes >= 15 * 60:
+    st.warning("SQUARE-OFF REMINDER: review and close intraday positions through your broker. This dashboard cannot place exit orders.")
+elif now_ist.weekday() < 5 and market_minutes >= 14 * 60:
+    st.warning("NO NEW ENTRIES after 2:00 PM IST. Review and manage any existing positions.")
 analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 870
 analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
 if (analysis_due or manual_refresh) and (
@@ -215,10 +219,6 @@ if opt:
         sell_legs = [liquid_sell_strike(chain_for_sell, "PE", spot_for_sell),
                      liquid_sell_strike(chain_for_sell, "CE", spot_for_sell)]
     sell_legs = [leg for leg in sell_legs if leg is not None]
-    if market_minutes >= 15 * 60:
-        st.warning("SQUARE-OFF REMINDER: review and close intraday positions through your broker. This dashboard cannot place exit orders.")
-    elif market_minutes >= 14 * 60:
-        st.warning("NO NEW ENTRIES after 2:00 PM IST. Review and manage any existing positions.")
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
