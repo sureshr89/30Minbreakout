@@ -444,7 +444,8 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         # room to cover at least the structural risk and a meaningful fraction of ATR.
         min_buy_room = max(0.75 * atr, buy_risk) if buy_risk > 0 else 0.75 * atr
         usable_targets = [v for v in targets if min_buy_room <= v - buy_trigger <= max_gap]
-        buy_target = min(usable_targets) if usable_targets else None
+        buy_target = min(usable_targets) if usable_targets else (buy_trigger + 2.0 * buy_risk if buy_risk > 0 else None)
+        buy_target_type = "5m swing target" if usable_targets else "provisional 2R target"
         buy_blockers = []
         if buy_risk <= 0: buy_blockers.append("structural stop is not valid")
         if buy_risk > max_stop_atr * atr: buy_blockers.append(f"structural stop is too wide ({buy_risk:.2f} points; maximum {max_stop_atr:.2f} ATR)")
@@ -453,15 +454,15 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         if buy_risk > 0 and buy_risk <= max_stop_atr * atr:
             # Keep the advance plan visible before breakout; volume is confirmation context,
             # not a reason to hide a structurally valid level.
-            result.update({"buy_above": buy_trigger, "buy_sl": buy_stop, "buy_target": buy_target})
+            result.update({"buy_above": buy_trigger, "buy_sl": buy_stop, "buy_target": buy_target, "buy_target_type": buy_target_type})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["buy_reason"] = ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed")
             result["buy_reason"] += (f"; futures volume {vr:.2f}x" if vr is not None else "; volume baseline unavailable")
             if not vol_support:
                 result["buy_reason"] += "; volume is weak — wait for participation confirmation."
-            result["buy_reason"] += f"; {oi_text}; target is next 5m swing high only."
-            if buy_target is None:
-                result["buy_reason"] += "; target not clear yet — entry and stop shown, wait for target confirmation before trading."
+            result["buy_reason"] += f"; {oi_text}; target: {buy_target_type}."
+            if buy_target_type == "provisional 2R target":
+                result["buy_reason"] += "; replace with the next valid 5m swing target when confirmed."
         else:
             result["buy_reason"] = "BUY levels withheld: " + "; ".join(buy_blockers or ["confirmation incomplete"])
     else:
@@ -477,7 +478,8 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         targets = [v for _, v in swing_lows if v < sell_trigger]
         min_sell_room = max(0.75 * atr, sell_risk) if sell_risk > 0 else 0.75 * atr
         usable_targets = [v for v in targets if min_sell_room <= sell_trigger - v <= max_gap]
-        sell_target = max(usable_targets) if usable_targets else None
+        sell_target = max(usable_targets) if usable_targets else (sell_trigger - 2.0 * sell_risk if sell_risk > 0 else None)
+        sell_target_type = "5m swing target" if usable_targets else "provisional 2R target"
         sell_blockers = []
         if sell_risk <= 0: sell_blockers.append("structural stop is not valid")
         if sell_risk > max_stop_atr * atr: sell_blockers.append(f"structural stop is too wide ({sell_risk:.2f} points; maximum {max_stop_atr:.2f} ATR)")
@@ -486,15 +488,15 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         if sell_risk > 0 and sell_risk <= max_stop_atr * atr:
             # Keep the advance plan visible before breakdown; volume is confirmation context,
             # not a reason to hide a structurally valid level.
-            result.update({"sell_below": sell_trigger, "sell_sl": sell_stop, "sell_target": sell_target})
+            result.update({"sell_below": sell_trigger, "sell_sl": sell_stop, "sell_target": sell_target, "sell_target_type": sell_target_type})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["sell_reason"] = ("LH/LL structure present" if falling_structure else "LH/LL structure not confirmed")
             result["sell_reason"] += (f"; futures volume {vr:.2f}x" if vr is not None else "; volume baseline unavailable")
             if not vol_support:
                 result["sell_reason"] += "; volume is weak — wait for participation confirmation."
-            result["sell_reason"] += f"; {oi_text}; target is next 5m swing low only."
-            if sell_target is None:
-                result["sell_reason"] += "; target not clear yet — entry and stop shown, wait for target confirmation before trading."
+            result["sell_reason"] += f"; {oi_text}; target: {sell_target_type}."
+            if sell_target_type == "provisional 2R target":
+                result["sell_reason"] += "; replace with the next valid 5m swing target when confirmed."
         else:
             result["sell_reason"] = "SELL levels withheld: " + "; ".join(sell_blockers or ["confirmation incomplete"])
     else:
