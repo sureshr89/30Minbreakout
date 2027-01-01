@@ -2,6 +2,7 @@ from datetime import datetime
 import time
 import pandas as pd
 import streamlit as st
+from streamlit_autorefresh import st_autorefresh
 from dhan_client import connect, fetch_minutes
 from engine import make_signal
 
@@ -20,6 +21,7 @@ with st.sidebar:
     risk_cap = st.number_input("Maximum stock risk ₹",100,1000,1000,100)
     refresh = st.selectbox("Scan refresh (seconds)",[30,60,120],index=1)
     st.caption("30m reference range · 5m breakout close · 5m swing stop · 2R target · 5m expiry")
+    st_autorefresh(interval=int(refresh) * 1000, key="breakout_auto_refresh")
 up = st.file_uploader("Upload your Dhan watchlist CSV",type=["csv"])
 if up:
     st.session_state["watchlist"] = pd.read_csv(up)
