@@ -1,0 +1,34 @@
+import os
+from datetime import datetime, timedelta
+import pandas as pd
+
+def connect():
+    import streamlit as st
+    from dhanhq import DhanContext, dhanhq
+    client_id = st.secrets.get("DHAN_CLIENT_ID", os.getenv("DHAN_CLIENT_ID", ""))
+    token = st.secrets.get("DHAN_ACCESS_TOKEN", os.getenv("DHAN_ACCESS_TOKEN", ""))
+    if not client_id or not token:
+        raise RuntimeError("Add Dhan credentials to .streamlit/secrets.toml (never commit the file).")
+    return dhanhq(DhanContext(client_id, token))
+
+def fetch_minutes(dhan, row):
+    end = datetime.now()
+    start = end - timedelta(days=5)
+    result = dhan.intraday_minute_data(
+        security_id=str(row["security_id"]),
+        exchange_segment=str(row["exchange_segment"]),
+        instrument_type=str(row["instrument_type"]),
+        from_date=start.strftime("%Y-%m-%d %H:%M:%S"),
+        to_date=end.strftime("%Y-%m-%d %H:%M:%S"),
+        interval=1, oi=False)
+    if not isinstance(result, dict) or result.get("status") != "success" or not result.get("data"):
+        raise RuntimeError("Dhan returned no intraday candles: " + str(result))
+    df = pd.DataFrame(result["data"])
+    needed = {"timestamp","open","high","low","close","volume"}
+    if not needed.issubset(df.columns):
+        raise RuntimeError("Unexpected Dhan candle fields: " + str(list(df.columns)))
+    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="s", utc=True).dt.tz_convert("Asia/Kolkata")
+    df = df.set_index("timestamp")
+    for c in ["open","high","low","close","volume"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df.dropna().sort_index()
