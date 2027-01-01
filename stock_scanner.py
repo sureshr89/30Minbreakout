@@ -14,16 +14,39 @@ NIFTY50 = """ADANIENT ADANIPORTS APOLLOHOSP ASIANPAINT AXISBANK BAJAJ-AUTO BAJFI
 def _equity_rows():
     master = pd.read_csv("https://images.dhan.co/api-data/api-scrip-master.csv", low_memory=False)
     master.columns = master.columns.astype(str).str.strip()
+
+    # Dhan's compact master contains both the exchange trading symbol and a
+    # display/company-name field. Match the trading symbol first; the previous
+    # code preferred SM_SYMBOL_NAME, which is not reliably the NSE ticker.
     needed = {"SEM_EXM_EXCH_ID", "SEM_INSTRUMENT_NAME", "SEM_SMST_SECURITY_ID"}
     if not needed.issubset(master.columns):
-        raise RuntimeError("Dhan security master is missing required equity fields.")
-    exchange = master["SEM_EXM_EXCH_ID"].astype(str).str.upper().str.strip()
-    instrument = master["SEM_INSTRUMENT_NAME"].astype(str).str.upper().str.strip()
-    symbols_col = next((x for x in ["SM_SYMBOL_NAME", "SEM_TRADING_SYMBOL", "SEM_CUSTOM_SYMBOL"] if x in master.columns), None)
-    if not symbols_col:
-        raise RuntimeError("Dhan security master has no stock-symbol field.")
-    rows = master[(exchange == "NSE") & instrument.isin(["EQUITY", "EQ"])].copy()
-    rows["symbol"] = rows[symbols_col].astype(str).str.upper().str.strip()
+        raise RuntimeError("Dhan security master is missing required equity fields: " +
+                           ", ".join(sorted(needed - set(master.columns))))
+
+    symbol_columns = [name for name in
+                      ["SEM_TRADING_SYMBOL", "SM_SYMBOL_NAME", "SEM_CUSTOM_SYMBOL"]
+                      if name in master.columns]
+    if not symbol_columns:
+        raise RuntimeError("Dhan security master has no recognized stock-symbol field.")
+
+    rows = master[
+        (master["SEM_EXM_EXCH_ID"].astype(str).str.upper().str.strip() == "NSE") &
+        (master["SEM_INSTRUMENT_NAME"].astype(str).str.upper().str.strip() == "EQUITY")
+    ].copy()
+
+    # Restrict cash equities to the equity segment and normal EQ series when
+    # those columns are present, excluding warrants/other series.
+    if "SEM_SEGMENT" in rows.columns:
+        rows = rows[rows["SEM_SEGMENT"].astype(str).str.upper().str.strip() == "E"]
+    if "SEM_SERIES" in rows.columns:
+        rows = rows[rows["SEM_SERIES"].astype(str).str.upper().str.strip() == "EQ"]
+
+    rows["symbol"] = ""
+    for column in symbol_columns:
+        candidate = rows[column].fillna("").astype(str).str.upper().str.strip()
+        rows["symbol"] = rows["symbol"].where(rows["symbol"] != "", candidate)
+
+    # Ignore non-ticker display strings and retain only the requested universe.
     rows = rows[rows["symbol"].isin(NIFTY50)].drop_duplicates("symbol")
     out = {}
     for _, row in rows.iterrows():
