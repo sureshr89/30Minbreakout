@@ -120,7 +120,7 @@ if now_ist.weekday() < 5 and market_minutes >= 15 * 60:
     st.warning("SQUARE-OFF REMINDER: review and close intraday positions through your broker. This dashboard cannot place exit orders.")
 elif now_ist.weekday() < 5 and market_minutes >= 14 * 60:
     st.warning("NO NEW ENTRIES after 2:00 PM IST. Review and manage any existing positions.")
-analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 870
+analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 920
 analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
 if (analysis_due or manual_refresh) and (
     manual_refresh
@@ -261,6 +261,64 @@ elif st.session_state.get("option_analysis_error"):
     st.warning("Option analysis unavailable: " + st.session_state.option_analysis_error)
 else:
     st.info("NIFTY option-selling analysis starts at 9:30 AM. The 9:30 result is preliminary; the 10:00 result is the main confirmation. Use Refresh to request a fresh analysis when you return late.")
+
+
+# 3 PM review is for an existing position entered earlier, not a new entry.
+if now_ist.weekday() < 5 and market_minutes >= 900:
+    st.markdown("### 3:00 PM POSITION REVIEW — HOLD OR SQUARE OFF")
+    st.caption("Enter the actual two-leg position you opened around 10 AM. The dashboard compares it with the latest available market signal. It does not see your broker holdings and cannot place exit orders.")
+    with st.form("position_review_form"):
+        position_type = st.selectbox("Position type", ["Bull Put Spread", "Bear Call Spread"])
+        short_strike = st.number_input("SELL leg strike", min_value=0.0, step=50.0, value=0.0)
+        short_entry = st.number_input("SELL leg entry premium", min_value=0.0, step=0.05, value=0.0)
+        hedge_strike = st.number_input("BUY protective leg strike", min_value=0.0, step=50.0, value=0.0)
+        hedge_entry = st.number_input("BUY leg entry premium", min_value=0.0, step=0.05, value=0.0)
+        lots = st.number_input("Number of lots", min_value=1, step=1, value=1)
+        review_submitted = st.form_submit_button("Review my position")
+    if review_submitted:
+        st.session_state["position_review_input"] = {
+            "type": position_type, "short_strike": short_strike,
+            "short_entry": short_entry, "hedge_strike": hedge_strike,
+            "hedge_entry": hedge_entry, "lots": lots
+        }
+    pos = st.session_state.get("position_review_input")
+    if pos:
+        expected_sides = ("PE", "PE") if pos["type"] == "Bull Put Spread" else ("CE", "CE")
+        chain_now = st.session_state.get("option_chain_master")
+        current_quotes = []
+        if chain_now is not None and not chain_now.empty:
+            for strike_value, side in ((pos["short_strike"], expected_sides[0]), (pos["hedge_strike"], expected_sides[1])):
+                match = chain_now[pd.to_numeric(chain_now["Strike"], errors="coerce") == float(strike_value)]
+                col = f"{side} Ask" if len(current_quotes) == 0 else f"{side} Bid"
+                if not match.empty and col in match:
+                    quote = pd.to_numeric(match.iloc[0][col], errors="coerce")
+                    current_quotes.append(float(quote) if pd.notna(quote) and quote > 0 else None)
+                else:
+                    current_quotes.append(None)
+        else:
+            current_quotes = [None, None]
+        if any(q is None for q in current_quotes) or pos["short_entry"] <= 0 or pos["hedge_entry"] <= 0 or pos["short_strike"] <= 0 or pos["hedge_strike"] <= 0:
+            st.warning("Position review incomplete: enter valid strikes and entry premiums, then refresh the option chain to obtain current exit quotes.")
+        else:
+            # Conservative close estimate: buy back short at ask and sell hedge at bid.
+            estimated_exit_debit = current_quotes[0] - current_quotes[1]
+            entry_credit = pos["short_entry"] - pos["hedge_entry"]
+            points_pnl = entry_credit - estimated_exit_debit
+            st.metric("Estimated spread P&L (points, before costs)", f"{points_pnl:+.2f}")
+            st.caption(f"Estimated exit: buy back short at ₹{current_quotes[0]:.2f}; sell hedge at ₹{current_quotes[1]:.2f}. Multiply points by actual lot size and lots for rupee P&L; lot size is not assumed.")
+            current_signal = opt.get("signal", "WAIT") if opt else "WAIT / DATA UNAVAILABLE"
+            indices_complete = len(available_cards) == 5 if opt else False
+            aligned = (all_bullish if pos["type"] == "Bull Put Spread" else all_bearish) if opt else False
+            signal_matches = (current_signal.startswith("BUY CE") if pos["type"] == "Bull Put Spread" else current_signal.startswith("BUY PE")) if opt else False
+            if opt and indices_complete and aligned and signal_matches and points_pnl >= 0:
+                st.success("HOLD FOR REVIEW: original direction still agrees with the latest signal and estimated spread P&L is not negative. This is not an automatic overnight-hold instruction; check expiry, event and gap risk.")
+            elif opt and (not signal_matches or not aligned):
+                st.error("SQUARE-OFF FAVOURED: the original direction is no longer confirmed by the latest NIFTY signal and five-index filter.")
+            else:
+                st.warning("NO CLEAR HOLD CONFIRMATION: data, direction or P&L checks are not sufficiently supportive. Review the position with your broker before the close.")
+            st.caption("This is a decision aid only. It does not account for brokerage, taxes, slippage, execution quality or overnight gap risk. It does not read your broker position or execute orders.")
+    else:
+        st.info("Enter your actual 10 AM spread details above to receive a position-specific review. Without entry details, the dashboard cannot responsibly say HOLD or SQUARE OFF.")
 
 with st.expander("MASTER ANALYSIS · CE & PE OPTION CHAIN", expanded=False):
     if opt:
