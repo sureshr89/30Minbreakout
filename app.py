@@ -135,11 +135,15 @@ if (analysis_due or manual_refresh) and (
         analysis = analyse_chain(chain, chain_spot, spot_candles)
         st.session_state.option_analysis = analysis
         st.session_state.option_chain_master = chain
+        st.session_state.option_analysis_fetched_at = time.time()
         st.session_state.option_analysis_error = None
         st.session_state.option_analysis_slot = analysis_slot
         st.session_state.option_analysis_at = time.time()
         st.session_state.option_analysis_expiry = expiry
     except Exception as exc:
+        st.session_state.pop("option_analysis", None)
+        st.session_state.pop("option_chain_master", None)
+        st.session_state.pop("option_analysis_fetched_at", None)
         st.session_state.option_analysis_error = f"{type(exc).__name__}: {exc}"
         st.session_state.option_analysis_at = time.time()
 
@@ -176,24 +180,28 @@ def liquid_sell_strike(chain, side, spot):
 
 
 opt = st.session_state.get("option_analysis")
+option_age_seconds = (time.time() - st.session_state.get("option_analysis_fetched_at", 0)) if opt else None
+if opt and (option_age_seconds is None or option_age_seconds > 240):
+    opt = None
+    st.warning("Strategy signal hidden: option-chain/market analysis is older than 4 minutes. Press Refresh for fresh data.")
 if opt:
     sig = opt.get("signal", "WAIT")
     available_cards = [v for v in st.session_state.get("market_cards_data", {}).values() if not v.get("error") and all(k in v for k in ("price","today_open","previous_close"))]
     all_bullish = len(available_cards) == 5 and all(v["price"] > v["today_open"] and v["price"] > v["previous_close"] for v in available_cards)
     all_bearish = len(available_cards) == 5 and all(v["price"] < v["today_open"] and v["price"] < v["previous_close"] for v in available_cards)
-    bullish = sig.startswith("BUY CE") and all_bullish
-    bearish = sig.startswith("BUY PE") and all_bearish
+    entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
+    bullish = sig.startswith("BUY CE") and all_bullish and entry_window_open
+    bearish = sig.startswith("BUY PE") and all_bearish and entry_window_open
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
-    sideways = (opt.get("trend") == "SIDEWAYS / INSUFFICIENT DATA"
-                and pcr_now is not None and 0.90 <= pcr_now <= 1.10
-                and spot_now is not None and support_now is not None and resistance_now is not None
-                and support_now < spot_now < resistance_now
-                and opt.get("data_fresh", False))
-    neutral = not all_bullish and not all_bearish and sideways and sig == "WAIT"
+    # Missing EMA history is not proof of a sideways market. Disable neutral
+    # candidates until a real range/convergence test is implemented.
+    sideways = False
+    neutral = False
     signal_title = ("BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else
                     "BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else
                     "NEUTRAL — IRON CONDOR CANDIDATE" if neutral else
+                    "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
                     "WAIT — CONDITIONS NOT CONFIRMED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
     chain_for_sell = st.session_state.get("option_chain_master")
@@ -207,6 +215,10 @@ if opt:
         sell_legs = [liquid_sell_strike(chain_for_sell, "PE", spot_for_sell),
                      liquid_sell_strike(chain_for_sell, "CE", spot_for_sell)]
     sell_legs = [leg for leg in sell_legs if leg is not None]
+    if market_minutes >= 15 * 60:
+        st.warning("SQUARE-OFF REMINDER: review and close intraday positions through your broker. This dashboard cannot place exit orders.")
+    elif market_minutes >= 14 * 60:
+        st.warning("NO NEW ENTRIES after 2:00 PM IST. Review and manage any existing positions.")
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
