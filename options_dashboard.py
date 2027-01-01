@@ -51,12 +51,27 @@ def get_chain(dhan, cfg, expiry):
             f"API rejection/outage. Provider response: {r}"
         )
     data = r.get("data") or {}
+    if not isinstance(data, dict):
+        raise RuntimeError(f"Dhan option-chain data has unexpected type: {type(data).__name__}.")
     oc = data.get("oc") or {}
+    if not isinstance(oc, dict) or not oc:
+        raise RuntimeError(
+            "Dhan reported option-chain success but returned no strike records "
+            f"(data keys: {list(data.keys())}). Check the selected expiry and Dhan option-chain access."
+        )
     rows = []
     for strike, pair in oc.items():
+        if not isinstance(pair, dict):
+            continue
         ce, pe = pair.get("ce") or {}, pair.get("pe") or {}
+        if not isinstance(ce, dict): ce = {}
+        if not isinstance(pe, dict): pe = {}
+        try:
+            strike_value = float(strike)
+        except (TypeError, ValueError):
+            continue
         rows.append({
-            "Strike": float(strike),
+            "Strike": strike_value,
             "CE LTP": ce.get("last_price"), "CE OI": ce.get("oi"), "CE Prev OI": ce.get("previous_oi"),
             "CE Vol": ce.get("volume"), "CE IV": ce.get("implied_volatility"),
             "CE Bid": ce.get("top_bid_price"), "CE Ask": ce.get("top_ask_price"),
@@ -66,9 +81,12 @@ def get_chain(dhan, cfg, expiry):
             "PE Bid": pe.get("top_bid_price"), "PE Ask": pe.get("top_ask_price"),
             "PE Security ID": pe.get("security_id"), "PE Delta": (pe.get("greeks") or {}).get("delta") if isinstance(pe.get("greeks"), dict) else pe.get("delta"),
         })
+    if not rows:
+        raise RuntimeError(
+            "Dhan option-chain response contained no usable strike rows "
+            f"(raw strike-record count: {len(oc)})."
+        )
     df = pd.DataFrame(rows).sort_values("Strike").reset_index(drop=True)
-    if df.empty:
-        raise RuntimeError("Dhan returned an empty option chain.")
     for c in df.columns:
         if c != "Strike": df[c] = pd.to_numeric(df[c], errors="coerce")
     spot = data.get("last_price") or data.get("underlying_ltp") or data.get("underlying_price")
