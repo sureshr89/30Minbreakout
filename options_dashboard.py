@@ -417,12 +417,14 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         targets += [v for name in ("previous_high", "today_high") if (v := ref_value(name)) is not None and v > buy_trigger]
         if result["ce_oi_wall"] is not None and result["ce_oi_wall"] > buy_trigger:
             targets.append(result["ce_oi_wall"])
-        buy_target = min(targets) if targets else None
-        if buy_target is not None and buy_target - buy_trigger > max_gap:
-            buy_target = None
+        # A nearby OI wall is not automatically a usable target. Require enough
+        # room to cover at least the structural risk and a meaningful fraction of ATR.
+        min_buy_room = max(0.75 * atr, buy_risk) if buy_risk > 0 else 0.75 * atr
+        usable_targets = [v for v in targets if min_buy_room <= v - buy_trigger <= max_gap]
+        buy_target = min(usable_targets) if usable_targets else None
         buy_blockers = []
         if buy_risk <= 0: buy_blockers.append("structural stop is not valid")
-        if buy_target is None: buy_blockers.append("no next swing high or CE OI wall within the intraday range")
+        if buy_target is None: buy_blockers.append(f"next upside level is too close or too far; need at least {min_buy_room:.2f} points of room")
         if not vol_support: buy_blockers.append("latest volume is below 0.80x its 20-bar average")
         if buy_target is not None and buy_risk > 0 and vol_support:
             result.update({"buy_above": buy_trigger, "buy_sl": buy_stop, "buy_target": buy_target})
@@ -446,12 +448,12 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         targets += [v for name in ("previous_low", "today_low") if (v := ref_value(name)) is not None and v < sell_trigger]
         if result["pe_oi_wall"] is not None and result["pe_oi_wall"] < sell_trigger:
             targets.append(result["pe_oi_wall"])
-        sell_target = max(targets) if targets else None
-        if sell_target is not None and sell_trigger - sell_target > max_gap:
-            sell_target = None
+        min_sell_room = max(0.75 * atr, sell_risk) if sell_risk > 0 else 0.75 * atr
+        usable_targets = [v for v in targets if min_sell_room <= sell_trigger - v <= max_gap]
+        sell_target = max(usable_targets) if usable_targets else None
         sell_blockers = []
         if sell_risk <= 0: sell_blockers.append("structural stop is not valid")
-        if sell_target is None: sell_blockers.append("no next swing low or PE OI wall within the intraday range")
+        if sell_target is None: sell_blockers.append(f"next downside level is too close or too far; need at least {min_sell_room:.2f} points of room")
         if not vol_support: sell_blockers.append("latest volume is below 0.80x its 20-bar average")
         if sell_target is not None and sell_risk > 0 and vol_support:
             result.update({"sell_below": sell_trigger, "sell_sl": sell_stop, "sell_target": sell_target})
