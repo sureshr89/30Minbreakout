@@ -140,9 +140,12 @@ if analysis_due and (
 opt = st.session_state.get("option_analysis")
 if opt:
     sig = opt.get("signal", "WAIT")
-    bullish = sig.startswith("BUY CE")
-    bearish = sig.startswith("BUY PE")
-    signal_title = "BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else ("BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else "WAIT — NO CONFIRMED TRADE")
+    available_cards = [v for v in st.session_state.get("market_cards_data", {}).values() if not v.get("error") and all(k in v for k in ("price","today_open","previous_close"))]
+    all_bullish = len(available_cards) == 5 and all(v["price"] > v["today_open"] and v["price"] > v["previous_close"] for v in available_cards)
+    all_bearish = len(available_cards) == 5 and all(v["price"] < v["today_open"] and v["price"] < v["previous_close"] for v in available_cards)
+    bullish = sig.startswith("BUY CE") and all_bullish
+    bearish = sig.startswith("BUY PE") and all_bearish
+    signal_title = "BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else ("BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else "WAIT — INDEX / OI CONFIRMATION NOT ALIGNED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else "#ffd43b")
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
