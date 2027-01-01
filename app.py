@@ -17,26 +17,28 @@ st.markdown("""
 <style>
 :root { color-scheme: dark; }
 .stApp { background: radial-gradient(ellipse at 15% 0%, #14243a 0%, #0a1220 48%, #080e19 100%); color: #e8eef8; }
-.block-container { max-width: 1500px; padding: .9rem 1rem 1.5rem; }
+.block-container { max-width: 1500px; padding: 1.8rem 1rem 1.5rem; }
 h1 { font-size: 1.8rem !important; font-weight: 850 !important; color: #f5f8ff; }
 .market-index-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .market-index-card { border: 1px solid #344760; border-radius: 12px; padding: 11px 12px; min-height: 112px; background: linear-gradient(145deg,#14243a,#101b2b); min-width: 0; }
-.market-index-card.green { border-color: #22c55e; animation: marketGreenBlink 1.35s infinite; }
-.market-index-card.mixed { border-color: #eab308; box-shadow: 0 0 12px rgba(234,179,8,.22); }
+.market-index-card.green { border: 1.5px solid #20f078; background: linear-gradient(145deg,#123c30,#102a29); animation: marketGreenBlink 1.35s infinite; }
+.market-index-card.mixed { border: 1.5px solid #ffd43b; background: linear-gradient(145deg,#3a3216,#202719); box-shadow: 0 0 14px rgba(255,212,59,.25); }
+.market-index-card.red { border: 1.5px solid #ff5268; background: linear-gradient(145deg,#421d2a,#241a29); box-shadow: 0 0 14px rgba(255,82,104,.22); }
 @keyframes marketGreenBlink {
   0%, 100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 12px rgba(34,197,94,.16); }
   50% { box-shadow: 0 0 0 2px rgba(34,197,94,.95), 0 0 23px rgba(34,197,94,.55); }
 }
 .market-index-name { color: #aebed2; font-size: .78rem; font-weight: 750; letter-spacing: .05em; }
 .market-index-price { color: #f5f8ff; font-size: 1.35rem; font-weight: 850; margin: 7px 0 5px; }
-.market-index-state { color: #22c55e; font-size: .72rem; font-weight: 800; }
-.market-index-mixed { color: #eab308; font-size: .72rem; font-weight: 800; }
+.market-index-state { color: #20f078; font-size: .72rem; font-weight: 850; }
+.market-index-mixed { color: #ffd43b; font-size: .72rem; font-weight: 850; }
+.market-index-bearish { color: #ff6478; font-size: .72rem; font-weight: 850; }
 .market-index-neutral { color: #aebed2; font-size: .72rem; font-weight: 700; }
 .market-index-meta { color: #9aabc2; font-size: .68rem; line-height: 1.5; margin-top: 7px; }
 .prayer { margin-top: 1.5rem; padding: .9rem .6rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); }
 @media (max-width: 700px) {
-  .block-container { padding: .45rem .5rem 1rem !important; }
-  h1 { font-size: 1.45rem !important; }
+  .block-container { padding: 2.1rem .5rem 1rem !important; }
+  h1 { font-size: 1.45rem !important; margin-top: .25rem !important; }
   .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .market-index-card { padding: 9px 8px; min-height: 92px; border-radius: 10px; }
   .market-index-name { font-size: .67rem; }
@@ -77,9 +79,12 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]:
     above_previous_close = price > previous_close
     green = above_open and above_previous_close
     mixed = above_open != above_previous_close
-    css = "green" if green else ("mixed" if mixed else "")
-    state = "▲ ABOVE BOTH" if green else ("◆ MIXED" if mixed else "BELOW BOTH")
-    state_class = "market-index-state" if green else ("market-index-mixed" if mixed else "market-index-neutral")
+    bearish = price < day_open and price < previous_close
+    css = "green" if green else ("mixed" if mixed else ("red" if bearish else ""))
+    state = "▲ BULLISH" if green else ("◆ MIXED" if mixed else ("▼ BEARISH" if bearish else "NEUTRAL"))
+    state_class = ("market-index-state" if green else
+                   "market-index-mixed" if mixed else
+                   "market-index-bearish" if bearish else "market-index-neutral")
     card_html.append(
         f'<div class="market-index-card {css}"><div class="market-index-name">{label}</div>'
         f'<div class="market-index-price">{price:,.2f}</div>'
