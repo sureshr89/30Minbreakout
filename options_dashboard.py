@@ -140,8 +140,13 @@ def analyse_chain(df, spot, spot_candles):
     if spot is None or spot_candles is None or spot_candles.empty:
         raise RuntimeError("No usable spot price/candles; signal suppressed.")
 
-    support = float(x.loc[x["PE OI"].idxmax(), "Strike"]) if total_pe else None
-    resistance = float(x.loc[x["CE OI"].idxmax(), "Strike"]) if total_ce else None
+    # Use the strongest OI concentration on the correct side of spot.
+    put_walls = x[(x["Strike"] < spot) & (x["PE OI"] > 0)].sort_values("PE OI", ascending=False)
+    call_walls = x[(x["Strike"] > spot) & (x["CE OI"] > 0)].sort_values("CE OI", ascending=False)
+    support = float(put_walls.iloc[0]["Strike"]) if not put_walls.empty else None
+    resistance = float(call_walls.iloc[0]["Strike"]) if not call_walls.empty else None
+    support_candidates = [{"strike": float(r["Strike"]), "oi": float(r["PE OI"])} for _, r in put_walls.head(3).iterrows()]
+    resistance_candidates = [{"strike": float(r["Strike"]), "oi": float(r["CE OI"])} for _, r in call_walls.head(3).iterrows()]
     near = x.iloc[(x["Strike"] - spot).abs().argsort()[:7]]
     ce_change, pe_change = float(near["CE OI Change"].sum()), float(near["PE OI Change"].sum())
     ce_vol, pe_vol = float(near["CE Vol"].sum()), float(near["PE Vol"].sum())
@@ -264,7 +269,7 @@ def analyse_chain(df, spot, spot_candles):
     bear_plan = {"entry": recent_low - buffer, "stop": recent_low - buffer + atr,
                  "target1": recent_low - buffer - atr, "target2": recent_low - buffer - 2 * atr} if recent_low is not None and atr and buffer else None
     return {
-        "spot": spot, "vwap": vwap, "pcr": pcr, "support": support, "resistance": resistance,
+        "spot": spot, "vwap": vwap, "pcr": pcr, "support": support, "resistance": resistance, "support_candidates": support_candidates, "resistance_candidates": resistance_candidates,
         "bull_plan": bull_plan, "bear_plan": bear_plan,
         "ce_oi": total_ce, "pe_oi": total_pe, "near_ce_change": ce_change, "near_pe_change": pe_change,
         "near_ce_vol": ce_vol, "near_pe_vol": pe_vol, "oi_read": oi_read, "signal": signal, "why": why,
