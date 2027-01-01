@@ -24,17 +24,35 @@ with st.sidebar:
     st.caption("30m O/C above/below EMA9 + session VWAP · 5m close breakout · 5m swing SL · 2R")
     st_autorefresh(interval=int(refresh) * 1000, key="breakout_auto_refresh")
 
-up = st.file_uploader("Upload Dhan watchlist CSV",type=["csv"])
-if up:
-    st.session_state["watchlist"] = pd.read_csv(up)
-if "watchlist" not in st.session_state:
-    st.info("Upload a CSV with: symbol,security_id,exchange_segment,instrument_type,kind,lot_size")
-    st.code("symbol,security_id,exchange_segment,instrument_type,kind,lot_size\nNIFTY,13,IDX_I,INDEX,INDEX,1\nRELIANCE,2885,NSE_EQ,EQUITY,STOCK,1")
-    st.stop()
-watch = st.session_state["watchlist"]
+from universe import build_default_watchlist
+
+st.subheader("Backtest universe")
+use_custom = st.checkbox("Use my own uploaded watchlist instead", value=False)
+if use_custom:
+    up = st.file_uploader("Upload custom Dhan watchlist CSV",type=["csv"])
+    if up:
+        watch = pd.read_csv(up)
+    else:
+        st.info("Upload your custom CSV, or untick this option to use the automatic full universe.")
+        st.stop()
+else:
+    if st.button("↻ Load all 50 NIFTY stocks + 4 indices", type="secondary"):
+        st.session_state.pop("auto_watchlist", None)
+    if "auto_watchlist" not in st.session_state:
+        with st.spinner("Downloading Dhan instrument master and resolving all symbols..."):
+            try:
+                st.session_state["auto_watchlist"] = build_default_watchlist(include_indices=True)
+            except Exception as exc:
+                st.error(str(exc))
+                st.stop()
+    watch = st.session_state["auto_watchlist"]
+
 required = ["symbol","security_id","exchange_segment","instrument_type","kind","lot_size"]
 if any(c not in watch.columns for c in required):
-    st.error("Your CSV must contain: " + ", ".join(required)); st.stop()
+    st.error("Watchlist is missing required columns: " + ", ".join(required)); st.stop()
+st.success(f"Loaded {len(watch)} instruments: {int((watch.kind == 'STOCK').sum())} stocks and {int((watch.kind == 'INDEX').sum())} indices.")
+with st.expander("Instruments included"):
+    st.dataframe(watch[required], use_container_width=True, hide_index=True)
 try:
     dhan = connect()
 except Exception as e:
