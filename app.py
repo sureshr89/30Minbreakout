@@ -20,11 +20,14 @@ st.caption("DhanHQ live market analysis · Spot + Futures + Option Chain · CE/P
 with st.sidebar:
     st.header("Dashboard controls")
     selected=st.multiselect("Indices to monitor",list(INDEXES),default=list(INDEXES))
-    refresh=st.selectbox("Refresh interval",[60,90,120],[0])
+    refresh=st.selectbox("Refresh interval",[60,90,120],index=0)
     sound=st.checkbox("Enable sound alerts",value=True)
     st.caption("Option-chain requests are rate limited by Dhan. A full five-index refresh may take some time.")
+    test_sound=st.button("🔔 Test alert sound")
     st_autorefresh(interval=refresh*1000,key="options_refresh")
 
+if test_sound:
+    components.html("""<script>try { const C=window.parent; const ctx=new (C.AudioContext||C.webkitAudioContext)(); const o=ctx.createOscillator(),g=ctx.createGain();o.connect(g);g.connect(ctx.destination);o.frequency.value=880;g.gain.value=0.1;o.start();o.stop(ctx.currentTime+0.35);}catch(e){}</script>""",height=0)
 if not selected:
     st.info("Select at least one index.")
     st.stop()
