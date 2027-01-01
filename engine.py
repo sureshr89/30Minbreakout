@@ -1,0 +1,83 @@
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Optional
+import pandas as pd
+
+@dataclass
+class Signal:
+    symbol: str
+    kind: str
+    side: str
+    entry: float
+    stop_loss: float
+    target: float
+    quantity: int
+    risk_rupees: float
+    range_high: float
+    range_low: float
+    volume_ratio: float
+    signal_time: datetime
+    expires_at: datetime
+    reason: str
+
+def resample_candles(minute_df):
+    df = minute_df.sort_index()
+    agg = {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}
+    five = df.resample("5min", origin="start_day", offset="15min", label="left", closed="left").agg(agg).dropna()
+    thirty = df.resample("30min", origin="start_day", offset="15min", label="left", closed="left").agg(agg).dropna()
+    return five, thirty
+
+def last_swing(df, side):
+    x = df.tail(40).reset_index(drop=True)
+    found = []
+    for i in range(2, len(x)-2):
+        if side == "BUY":
+            v = float(x.loc[i,"low"])
+            if v < x.loc[i-1,"low"] and v < x.loc[i-2,"low"] and v <= x.loc[i+1,"low"] and v <= x.loc[i+2,"low"]:
+                found.append(v)
+        else:
+            v = float(x.loc[i,"high"])
+            if v > x.loc[i-1,"high"] and v > x.loc[i-2,"high"] and v >= x.loc[i+1,"high"] and v >= x.loc[i+2,"high"]:
+                found.append(v)
+    return found[-1] if found else None
+
+def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multiple=1.5, now=None):
+    now = now or datetime.now().astimezone()
+    five, thirty = resample_candles(minute_df)
+    five = five[five.index + pd.Timedelta(minutes=5) <= pd.Timestamp(now)]
+    thirty = thirty[thirty.index + pd.Timedelta(minutes=30) <= pd.Timestamp(now)]
+    if len(five) < 22 or len(thirty) < 2:
+        return None
+    cur = five.iloc[-1]
+    t = five.index[-1]
+    prior = thirty[thirty.index + pd.Timedelta(minutes=30) <= t]
+    if prior.empty:
+        return None
+    ref = prior.iloc[-1]
+    avg = float(five.iloc[-21:-1]["volume"].mean())
+    ratio = float(cur["volume"] / avg) if avg > 0 else 0
+    if ratio < volume_multiple:
+        return None
+    prev_close = float(five.iloc[-2]["close"])
+    close = float(cur["close"])
+    if close > float(ref["high"]) and prev_close <= float(ref["high"]):
+        side = "BUY"
+    elif close < float(ref["low"]) and prev_close >= float(ref["low"]):
+        side = "SELL"
+    else:
+        return None
+    sl = last_swing(five.loc[:t], side)
+    if sl is None:
+        return None
+    risk_points = close - sl if side == "BUY" else sl - close
+    if risk_points <= 0:
+        return None
+    qty = max(1, int(lot_size)) if kind.upper() == "INDEX" else int(risk_cap // risk_points)
+    if qty < 1:
+        return None
+    risk = qty * risk_points
+    target = close + 2*risk_points if side == "BUY" else close - 2*risk_points
+    return Signal(symbol, kind.upper(), side, round(close,2), round(sl,2), round(target,2),
+                  qty, round(risk,2), round(float(ref["high"]),2), round(float(ref["low"]),2),
+                  round(ratio,2), now, now + timedelta(minutes=5),
+                  "5m close broke the last completed 30m range with relative volume confirmation")
