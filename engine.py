@@ -36,6 +36,21 @@ def resample_candles(minute_df):
     thirty = df.resample("30min", origin="start_day", offset="15min", label="left", closed="left").agg(thirty_agg).dropna()
     return five, thirty
 
+
+def previous_day_and_today_open(minute_df, day):
+    """Return prior trading session close and current session first open."""
+    if minute_df.empty:
+        return None, None
+    sessions = []
+    for session_day, group in minute_df.groupby(minute_df.index.date, sort=True):
+        group = group.sort_index()
+        sessions.append((session_day, float(group.iloc[-1]["close"]), float(group.iloc[0]["open"])))
+    prior = [x for x in sessions if x[0] < day]
+    current = [x for x in sessions if x[0] == day]
+    if not prior or not current:
+        return None, None
+    return prior[-1][1], current[0][2]
+
 def last_swing(df, side):
     x = df.tail(40).reset_index(drop=True)
     found = []
@@ -55,7 +70,7 @@ def _indicators(thirty):
     x["ema9"] = x["close"].ewm(span=9, adjust=False, min_periods=9).mean()
     return x
 
-def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multiple=1.5, now=None):
+def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=2000, volume_multiple=1.5, now=None):
     now = now or datetime.now().astimezone()
     five, thirty = resample_candles(minute_df)
     five = five[five.index + pd.Timedelta(minutes=5) <= pd.Timestamp(now)]
@@ -74,10 +89,15 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multi
     if ratio < volume_multiple:
         return None
     prev_close, close = float(five.iloc[-2]["close"]), float(cur["close"])
+    prev_day_close, today_open = previous_day_and_today_open(minute_df, t.date())
+    if prev_day_close is None or today_open is None:
+        return None
     above = (ref["open"] > ref["ema9"] and ref["close"] > ref["ema9"] and
-             ref["open"] > ref["vwap_open"] and ref["close"] > ref["vwap_close"])
+             ref["open"] > ref["vwap_open"] and ref["close"] > ref["vwap_close"] and
+             ref["close"] > prev_day_close and ref["close"] > today_open)
     below = (ref["open"] < ref["ema9"] and ref["close"] < ref["ema9"] and
-             ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"])
+             ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"] and
+             ref["close"] < prev_day_close and ref["close"] < today_open)
     if above and close > float(ref["high"]) and prev_close <= float(ref["high"]):
         side = "BUY"
     elif below and close < float(ref["low"]) and prev_close >= float(ref["low"]):
