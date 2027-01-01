@@ -191,7 +191,7 @@ def refresh_nifty():
                     "close": float(prev["close"]), "change_pct": day_change
                 }
         analysis.update({"session_context": session_context,
-                         "expiry":expiry, "chain":chain, "spot_df":spot_df,
+                         "expiry":expiry, "chain":chain, "chain_fetched_at":time.time(), "spot_df":spot_df,
                          "future_df":future_df,
                          "futures_price":float(future_df["close"].iloc[-1]) if not future_df.empty else None,
                          "futures_symbol":future_row["symbol"] if future_row else None,
@@ -205,13 +205,22 @@ def refresh_nifty():
             return {side for side in ("buy", "sell") if levels.get(f"{side}_state") == "TRIGGERED"}
         old_triggered = triggered_signature(previous_result)
         new_triggered = triggered_signature(analysis)
-        # Preserve a confirmed breakout across refreshes so the signal does not vanish
-        # when the next candle changes the live WAITING/APPROACHING state.
+        levels = analysis.get("spot_levels") or {}
+        alignment_now = analysis.get("spot_futures_alignment", "Alignment unavailable")
+        fifteen_now = levels.get("structure_15m", "15m confirmation unavailable")
+        volume_now = levels.get("volume_ratio")
+        # A trigger is actionable only when the completed 5m cross also has
+        # adequate futures participation, matching 15m structure and spot/futures direction.
+        eligible = set()
+        if volume_now is not None and volume_now >= 0.80:
+            if "buy" in new_triggered and fifteen_now == "15m rising structure" and alignment_now == "Aligned upward":
+                eligible.add("buy")
+            if "sell" in new_triggered and fifteen_now == "15m falling structure" and alignment_now == "Aligned downward":
+                eligible.add("sell")
         active_trigger = st.session_state.get("nifty360_active_trigger")
         now_epoch = time.time()
-        if new_triggered:
-            side = "buy" if "buy" in new_triggered else "sell"
-            levels = analysis.get("spot_levels") or {}
+        if eligible:
+            side = "buy" if "buy" in eligible else "sell"
             active_trigger = {
                 "side": side,
                 "entry": levels.get("buy_above" if side == "buy" else "sell_below"),
@@ -220,11 +229,17 @@ def refresh_nifty():
                 "confirmed_at": datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST"),
                 "expires_at": now_epoch + 15 * 60,
             }
-            st.session_state.nifty360_new_alert = bool(new_triggered - old_triggered)
+            st.session_state.nifty360_new_alert = side not in (previous_result or {}).get("eligible_trigger_sides", [])
         else:
             st.session_state.nifty360_new_alert = False
-            if active_trigger and now_epoch >= active_trigger.get("expires_at", 0):
-                active_trigger = None
+            if active_trigger:
+                side = active_trigger.get("side")
+                stop = active_trigger.get("stop")
+                spot_now = analysis.get("spot")
+                invalidated = (side == "buy" and stop is not None and spot_now is not None and spot_now <= stop) or (side == "sell" and stop is not None and spot_now is not None and spot_now >= stop)
+                if invalidated or now_epoch >= active_trigger.get("expires_at", 0):
+                    active_trigger = None
+        analysis["eligible_trigger_sides"] = sorted(eligible)
         st.session_state.nifty360_active_trigger = active_trigger
         st.session_state.nifty360_result = analysis
         st.session_state.nifty360_error = None
@@ -317,10 +332,14 @@ show_level_set("NIFTY SPOT", spot_levels)
 # Make the primary decision explicit: futures are context, spot is the signal source.
 spot_buy_triggered = spot_levels.get("buy_state") == "TRIGGERED"
 spot_sell_triggered = spot_levels.get("sell_state") == "TRIGGERED"
-if not spot_buy_triggered and not spot_sell_triggered:
-    st.warning("PRIMARY DECISION: WAIT — no confirmed NIFTY SPOT breakout/breakdown. Ignore any futures-only TRIGGERED status for entry.")
-elif (spot_levels.get("volume_ratio") is not None and spot_levels.get("volume_ratio") < 0.80) or str(spot_levels.get("structure_15m", "")).endswith("mixed"):
-    st.warning("PRIMARY DECISION: WAIT — spot crossed a level, but participation or higher-timeframe confirmation is weak. Do not treat this as a confirmed option entry.")
+active_trigger = st.session_state.get("nifty360_active_trigger")
+if not active_trigger:
+    if not spot_buy_triggered and not spot_sell_triggered:
+        st.warning("PRIMARY DECISION: WAIT — no confirmed NIFTY SPOT breakout/breakdown. Ignore any futures-only TRIGGERED status for entry.")
+    else:
+        st.warning("PRIMARY DECISION: WAIT — spot crossed a level, but volume, 15-minute structure or spot/futures alignment did not pass confirmation.")
+else:
+    st.success("PRIMARY DECISION: Confirmed NIFTY SPOT signal. Futures are supporting context only.")
 
 # Retain the confirmed signal for 15 minutes across refreshes.
 active_trigger = st.session_state.get("nifty360_active_trigger")
@@ -336,8 +355,9 @@ if active_trigger:
 
 # Recommend a liquid option after a fresh trigger and retain its direction with the signal.
 contract = None
-trigger_side = ("BUY CE" if active_trigger.get("side") == "buy" else "BUY PE") if active_trigger else ("BUY CE" if spot_levels.get("buy_state") == "TRIGGERED" else "BUY PE" if spot_levels.get("sell_state") == "TRIGGERED" else None)
-if trigger_side and a.get("chain") is not None and spot is not None:
+trigger_side = ("BUY CE" if active_trigger.get("side") == "buy" else "BUY PE") if active_trigger else None
+chain_age = time.time() - a.get("chain_fetched_at", 0)
+if trigger_side and a.get("chain") is not None and spot is not None and 0 <= chain_age <= 120:
     contract = select_option_contract(a["chain"], trigger_side, spot)
 if trigger_side:
     st.markdown("### Indicative option contract")
@@ -350,8 +370,10 @@ if trigger_side:
         st.caption(f'Expiry: {a["expiry"]} · Volume: {contract["volume"]:,} · OI: {contract["oi"]:,}. {contract["risk_note"]} Verify live quote and liquidity before any decision.')
     else:
         st.warning((contract or {}).get("reason", "No contract passed the liquidity checks. No contract recommendation."))
+elif active_trigger:
+    st.warning("Confirmed spot signal is retained, but the option chain is older than 120 seconds. Waiting for fresh quotes; do not use stale contract prices.")
 else:
-    st.info("No fresh 5-minute trigger. Contract shortlist is withheld until a valid BUY ABOVE or SELL BELOW crossing occurs.")
+    st.info("No fully confirmed NIFTY SPOT trigger. Contract shortlist is withheld until the completed 5m breakout, volume, 15m structure and spot/futures alignment all agree.")
 with st.expander("Futures context only — not the NIFTY entry signal", expanded=False):
     st.info("Use NIFTY SPOT levels and the main confirmed-signal panel for the trade decision. Futures levels below are supporting context only; a futures TRIGGERED status does not authorize a CE/PE entry.")
     show_level_set("NIFTY FUTURES (CONTEXT ONLY)", future_levels or {})
