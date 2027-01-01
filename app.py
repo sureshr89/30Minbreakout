@@ -314,6 +314,14 @@ def show_level_set(title, levels):
         st.write("Session references:", levels.get("session_context", {}))
 show_level_set("NIFTY SPOT", spot_levels)
 
+# Make the primary decision explicit: futures are context, spot is the signal source.
+spot_buy_triggered = spot_levels.get("buy_state") == "TRIGGERED"
+spot_sell_triggered = spot_levels.get("sell_state") == "TRIGGERED"
+if not spot_buy_triggered and not spot_sell_triggered:
+    st.warning("PRIMARY DECISION: WAIT — no confirmed NIFTY SPOT breakout/breakdown. Ignore any futures-only TRIGGERED status for entry.")
+elif (spot_levels.get("volume_ratio") is not None and spot_levels.get("volume_ratio") < 0.80) or str(spot_levels.get("structure_15m", "")).endswith("mixed"):
+    st.warning("PRIMARY DECISION: WAIT — spot crossed a level, but participation or higher-timeframe confirmation is weak. Do not treat this as a confirmed option entry.")
+
 # Retain the confirmed signal for 15 minutes across refreshes.
 active_trigger = st.session_state.get("nifty360_active_trigger")
 if active_trigger:
@@ -344,8 +352,9 @@ if trigger_side:
         st.warning((contract or {}).get("reason", "No contract passed the liquidity checks. No contract recommendation."))
 else:
     st.info("No fresh 5-minute trigger. Contract shortlist is withheld until a valid BUY ABOVE or SELL BELOW crossing occurs.")
-with st.expander("Nearest NIFTY futures levels and OI", expanded=False):
-    show_level_set("NIFTY FUTURES", future_levels or {})
+with st.expander("Futures context only — not the NIFTY entry signal", expanded=False):
+    st.info("Use NIFTY SPOT levels and the main confirmed-signal panel for the trade decision. Futures levels below are supporting context only; a futures TRIGGERED status does not authorize a CE/PE entry.")
+    show_level_set("NIFTY FUTURES (CONTEXT ONLY)", future_levels or {})
     f_oi, f_change = st.columns(2)
     f_oi.metric("Futures open interest", f'{a["futures_oi"]:,.0f}' if a.get("futures_oi") is not None else "Not supplied by Dhan")
     f_change.metric("Latest candle OI change", f'{a["futures_oi_change"]:+,.0f}' if a.get("futures_oi_change") is not None else "Not available")
