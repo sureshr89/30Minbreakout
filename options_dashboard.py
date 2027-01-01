@@ -342,10 +342,14 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     # a fresh completed-candle cross below.
     prior_completed_close = float(bars["close"].iloc[-2])
     current_completed_close = float(bars["close"].iloc[-1])
-    lower_edge = price - max_gap
-    upper_edge = price + max_gap
-    upper = [(i, v) for i, v in swing_highs if lower_edge <= v <= upper_edge]
-    lower = [(i, v) for i, v in swing_lows if lower_edge <= v <= upper_edge]
+    # Search a little wider for the nearest usable structure. The old 1.5 ATR
+    # search could return no candidates in a fast trend even when a recent
+    # completed 5m range edge was visible on the chart.
+    candidate_gap = max(max_gap, min(2.5 * atr, price * 0.005))
+    lower_edge = price - candidate_gap
+    upper_edge = price + candidate_gap
+    upper = [(i, v) for i, v in swing_highs if price <= v <= upper_edge]
+    lower = [(i, v) for i, v in swing_lows if lower_edge <= v <= price]
 
     # Session references are confirmation/context only; they never create triggers, stops or targets.
     refs = session_levels or {}
@@ -360,11 +364,11 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     recent_range = bars.iloc[-7:-1] if len(bars) >= 7 else bars.iloc[:-1]
     if not upper and not recent_range.empty:
         v = float(recent_range["high"].max())
-        if lower_edge <= v <= upper_edge:
+        if price <= v <= upper_edge:
             upper = [(len(bars)-2, v)]
     if not lower and not recent_range.empty:
         v = float(recent_range["low"].min())
-        if lower_edge <= v <= upper_edge:
+        if lower_edge <= v <= price:
             lower = [(len(bars)-2, v)]
 
     result = dict(empty)
@@ -572,7 +576,12 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         "session references": result["session_context"]
     }
     if result["buy_above"] is None and result["sell_below"] is None:
-        result["reason"] = "No complete entry, structural stop and realistic nearby target on either side. See BUY/SELL checks below."
+        result["reason"] = (
+            "No levels passed the structural-risk filter. "
+            f"Nearby 5m swing candidates: BUY={len(upper)}, SELL={len(lower)}; "
+            f"maximum stop distance={max_stop_atr:.2f} ATR. "
+            "Check BUY/SELL reasons below; levels are withheld rather than inventing a wide stop."
+        )
     else:
         result["reason"] = "5-minute swings set levels; 15-minute structure, spot/futures, volume, OI and session references confirm or warn. Trigger requires a completed 5-minute close through the level."
     return result
