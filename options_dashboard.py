@@ -259,7 +259,7 @@ def analyse_chain(df, spot, spot_candles):
     }
 
 
-def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=None, confirmation_candles=None):
+def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=None, confirmation_candles=None, session_levels=None):
     """Build intraday levels from completed swings, volume, futures OI and option OI walls.
 
     Option-chain previous_oi is a prior-session reference, never treated as live intraday OI.
@@ -315,6 +315,27 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             swing_lows.append((i, float(lows[i])))
     upper = [(i, v) for i, v in swing_highs if price < v <= price + max_gap]
     lower = [(i, v) for i, v in swing_lows if price - max_gap <= v < price]
+
+    # Add nearby previous-session and current-session reference prices to market structure.
+    refs = session_levels or {}
+    def ref_value(name):
+        try:
+            value = float(refs.get(name))
+            return value if pd.notna(value) and value > 0 else None
+        except (TypeError, ValueError):
+            return None
+    resistance_refs = []
+    support_refs = []
+    for name in ("previous_high", "today_high", "today_open", "previous_close"):
+        value = ref_value(name)
+        if value is not None and price < value <= price + max_gap:
+            resistance_refs.append((value, name.replace("_", " ")))
+    for name in ("previous_low", "today_low", "today_open", "previous_close"):
+        value = ref_value(name)
+        if value is not None and price - max_gap <= value < price:
+            support_refs.append((value, name.replace("_", " ")))
+    upper.extend((-1, value) for value, _ in resistance_refs)
+    lower.extend((-1, value) for value, _ in support_refs)
     if not upper:
         v = float(bars["high"].tail(6).max())
         if price < v <= price + max_gap: upper = [(len(bars)-1, v)]
@@ -388,10 +409,12 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         swing_i, swing = min(upper, key=lambda item: item[1])
         buy_trigger = swing + max(0.05 * atr, 0.5)
         prior_lows = [v for i, v in swing_lows if i < swing_i and v < buy_trigger]
+        prior_lows += [v for name in ("today_low", "previous_low", "today_open", "previous_close") if (v := ref_value(name)) is not None and v < buy_trigger and v >= price - max_gap]
         structural_low = max(prior_lows[-3:]) if prior_lows else float(bars["low"].tail(5).min())
         buy_stop = structural_low - max(0.03 * atr, 0.5)
         buy_risk = buy_trigger - buy_stop
         targets = [v for _, v in swing_highs if v > buy_trigger]
+        targets += [v for name in ("previous_high", "today_high") if (v := ref_value(name)) is not None and v > buy_trigger]
         if result["ce_oi_wall"] is not None and result["ce_oi_wall"] > buy_trigger:
             targets.append(result["ce_oi_wall"])
         buy_target = min(targets) if targets else None
@@ -415,10 +438,12 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         swing_i, swing = max(lower, key=lambda item: item[1])
         sell_trigger = swing - max(0.05 * atr, 0.5)
         prior_highs = [v for i, v in swing_highs if i < swing_i and v > sell_trigger]
+        prior_highs += [v for name in ("today_high", "previous_high", "today_open", "previous_close") if (v := ref_value(name)) is not None and v > sell_trigger and v <= price + max_gap]
         structural_high = min(prior_highs[-3:]) if prior_highs else float(bars["high"].tail(5).max())
         sell_stop = structural_high + max(0.03 * atr, 0.5)
         sell_risk = sell_stop - sell_trigger
         targets = [v for _, v in swing_lows if v < sell_trigger]
+        targets += [v for name in ("previous_low", "today_low") if (v := ref_value(name)) is not None and v < sell_trigger]
         if result["pe_oi_wall"] is not None and result["pe_oi_wall"] < sell_trigger:
             targets.append(result["pe_oi_wall"])
         sell_target = max(targets) if targets else None
