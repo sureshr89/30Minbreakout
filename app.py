@@ -2,222 +2,294 @@ import time
 import traceback
 from datetime import datetime
 from zoneinfo import ZoneInfo
-import streamlit as st
+
 import pandas as pd
+import streamlit as st
 import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
+
 from dhan_client import connect, fetch_minutes
 from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, select_option_contract, resolve_near_future
 
-YAHOO_TICKERS = {
-    "NIFTY": "^NSEI",
-    "BANKNIFTY": "^NSEBANK",
-    "SENSEX": "^BSESN",
-}
+IST = ZoneInfo("Asia/Kolkata")
 
 @st.cache_data(ttl=300, show_spinner=False)
-def get_premarket_context(symbol):
-    """Yahoo Finance daily history for previous-session context, not a live pre-open quote."""
-    ticker = YAHOO_TICKERS.get(symbol)
-    if not ticker:
-        return None, "Yahoo Finance ticker not configured for this index."
-    try:
-        import yfinance as yf
-        hist = yf.Ticker(ticker).history(period="10d", interval="1d", auto_adjust=False)
-        if hist is None or hist.empty or len(hist) < 2:
-            return None, "Yahoo Finance did not return enough daily history."
-        hist = hist.dropna(subset=["Open", "High", "Low", "Close"])
-        if len(hist) < 2:
-            return None, "Yahoo Finance history is incomplete."
-        prev = hist.iloc[-1]
-        prior = hist.iloc[-2]
-        change = (float(prev["Close"]) / float(prior["Close"]) - 1) * 100 if float(prior["Close"]) else None
-        return {
-            "date": str(hist.index[-1].date()),
-            "close": float(prev["Close"]),
-            "high": float(prev["High"]),
-            "low": float(prev["Low"]),
-            "open": float(prev["Open"]),
-            "previous_close": float(prior["Close"]),
-            "day_change_pct": change,
-        }, None
-    except Exception as exc:
-        return None, f"Yahoo Finance unavailable: {exc}"
+def get_nifty_previous_session():
+    """Yahoo Finance previous completed daily candle; not a live pre-open quote."""
+    import yfinance as yf
+    hist = yf.Ticker("^NSEI").history(period="10d", interval="1d", auto_adjust=False)
+    if hist is None or hist.empty:
+        raise RuntimeError("Yahoo Finance returned no NIFTY history.")
+    hist = hist.dropna(subset=["Open", "High", "Low", "Close"])
+    if hist.empty:
+        raise RuntimeError("Yahoo Finance NIFTY history is incomplete.")
+    row = hist.iloc[-1]
+    previous = hist.iloc[-2] if len(hist) > 1 else None
+    change = ((float(row["Close"]) / float(previous["Close"])) - 1) * 100 if previous is not None and float(previous["Close"]) else None
+    return {"date": str(hist.index[-1].date()), "open": float(row["Open"]),
+            "high": float(row["High"]), "low": float(row["Low"]),
+            "close": float(row["Close"]), "change_pct": change}
 
-st.set_page_config(page_title="Index Options 360", page_icon="📊", layout="wide")
+st.set_page_config(page_title="NIFTY 50 | Market Intelligence 360", page_icon="📈", layout="wide")
 st.markdown("""
 <style>
 :root{color-scheme:dark}
-.stApp{background:#0b1220;color:#e7edf7}
-.block-container{max-width:1680px;padding:1.15rem 2rem 2rem}
-section[data-testid="stSidebar"]{background:#211f1e;border-right:1px solid #343331}
-section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p{color:#c6c5c3}
-h1{font-size:2.15rem!important;letter-spacing:.2px;font-weight:800!important;color:#f5f7fb}
-h2,h3{color:#eef2f8}
-[data-testid="stMetric"]{background:#111c2d;border:1px solid #24344b;padding:14px 16px;border-radius:11px;min-height:100px}
-[data-testid="stMetricLabel"]{color:#9eabc0!important;font-size:.78rem!important;text-transform:uppercase;letter-spacing:.07em}
-[data-testid="stMetricValue"]{color:#f4f7fb!important;font-weight:750}
+.stApp{background:radial-gradient(ellipse at 15% 0%,#14243a 0%,#0a1220 48%,#080e19 100%);color:#e8eef8}
+.block-container{max-width:1760px;padding:1.2rem 2rem 3rem}
+section[data-testid="stSidebar"]{background:#101a2a;border-right:1px solid #26364d}
+h1{font-size:2.35rem!important;font-weight:850!important;letter-spacing:-.04em;color:#f5f8ff}
+h2,h3{color:#edf3ff}
+[data-testid="stMetric"]{background:linear-gradient(145deg,#14243a,#101b2b);border:1px solid #293c56;padding:15px 17px;border-radius:13px;min-height:105px}
+[data-testid="stMetricLabel"]{color:#9eb0c9!important;font-size:.74rem!important;text-transform:uppercase;letter-spacing:.08em}
+[data-testid="stMetricValue"]{color:#f5f8ff!important;font-weight:780}
 [data-testid="stMetricDelta"]{font-size:.78rem}
-.stButton>button[kind="primary"]{background:#d34459;border:1px solid #e45a6c;color:white;border-radius:8px;font-weight:650;padding:.55rem 1rem}
-.stButton>button{border-radius:8px;border:1px solid #454b57}
-.signalbox{padding:16px 18px;border:1px solid #293b54;border-left:4px solid #d7a93c;border-radius:10px;background:#111c2d;margin:.35rem 0 1rem}
-.signalbox h3{margin:0 0 .45rem;font-size:1.18rem}
-div[data-testid="stDataFrame"]{border:1px solid #26364d;border-radius:9px;overflow:hidden}
-hr{border-color:#263449}
-small{color:#9aa8bc}
-[data-testid="stAlert"]{border-radius:9px}
+.stButton>button[kind="primary"]{background:#e34d61;border:1px solid #f06b7c;color:white;border-radius:9px;font-weight:700;padding:.62rem 1.05rem}
+.stButton>button{border-radius:9px;border:1px solid #344760}
+.hero{background:linear-gradient(110deg,#142a43,#111c2d);border:1px solid #2a405e;border-radius:16px;padding:19px 22px;margin:.3rem 0 1rem}
+.hero .eyebrow{font-size:.72rem;letter-spacing:.16em;color:#9bb0ca;font-weight:700}
+.hero .signal{font-size:1.7rem;font-weight:850;margin:.2rem 0;color:#f7f9fc}
+.hero .detail{color:#bdc9d9;font-size:.9rem}
+.pill{display:inline-block;padding:4px 9px;border-radius:99px;background:#20334c;color:#c8d8eb;font-size:.75rem;margin-right:5px}
+div[data-testid="stDataFrame"]{border:1px solid #293c56;border-radius:10px;overflow:hidden}
+hr{border-color:#26374d}
+small{color:#9aabc2}
+[data-testid="stTabs"] button{font-weight:650}
 </style>
-""",unsafe_allow_html=True)
-st.title("📊 INDEX OPTIONS 360")
-st.caption("LIVE MARKET WORKSPACE  /  SPOT + FUTURES + OPTIONS  /  SIGNALS ONLY — NO ORDERS")
-st.subheader("Pre-market context · Yahoo Finance")
-st.caption("Previous completed trading session only. This is historical context, not a live pre-open indication or guaranteed opening forecast.")
-pm_cols = st.columns(len(INDEXES))
-for pm_col, pm_symbol in zip(pm_cols, INDEXES):
-    pm, pm_error = get_premarket_context(pm_symbol)
-    with pm_col:
-        if pm:
-            pm_col.metric(pm_symbol + " prev. close", f'{pm["close"]:,.2f}',
-                          f'{pm["day_change_pct"]:+.2f}%' if pm["day_change_pct"] is not None else None)
-            pm_col.caption(f'Prev session {pm["date"]} · H {pm["high"]:,.2f} · L {pm["low"]:,.2f}')
-        else:
-            pm_col.metric(pm_symbol + " prev. close", "Unavailable")
-            pm_col.caption(pm_error)
+""", unsafe_allow_html=True)
 
+st.title("📈 NIFTY 50 · MARKET INTELLIGENCE 360")
+st.caption("ONE INDEX. DEEPER ANALYSIS. SPOT · FUTURES · OPTIONS · OPEN INTEREST · PRICE ACTION · VOLUME")
 with st.sidebar:
-    st.header("Dashboard controls")
-    selected=st.multiselect("Indices to monitor",list(INDEXES),default=list(INDEXES))
-    refresh=st.selectbox("Refresh interval",[60,90,120],index=0)
-    sound=st.checkbox("Enable sound alerts",value=True)
-    st.caption("Option-chain requests are rate limited by Dhan. A full five-index refresh may take some time.")
-    test_sound=st.button("🔔 Test alert sound")
-    st_autorefresh(interval=refresh*1000,key="options_refresh")
+    st.markdown("## Control room")
+    refresh = st.selectbox("Auto-refresh", [60, 90, 120, 180], index=1, format_func=lambda x: f"Every {x} seconds")
+    sound = st.checkbox("Sound on new signal", value=True)
+    test_sound = st.button("🔔 Test sound")
+    st.divider()
+    st.caption("Signal-only research dashboard. No orders are placed.")
+    st.caption("Dhan supplies market data; Yahoo Finance supplies previous-session context.")
 
 if test_sound:
-    components.html("""<script>try { const C=window.parent; const ctx=new (C.AudioContext||C.webkitAudioContext)(); const o=ctx.createOscillator(),g=ctx.createGain();o.connect(g);g.connect(ctx.destination);o.frequency.value=880;g.gain.value=0.1;o.start();o.stop(ctx.currentTime+0.35);}catch(e){}</script>""",height=0)
-if not selected:
-    st.info("Select at least one index.")
-    st.stop()
+    components.html("""<script>try{const C=window.parent;const x=new(C.AudioContext||C.webkitAudioContext)();const o=x.createOscillator(),g=x.createGain();o.connect(g);g.connect(x.destination);o.frequency.value=880;g.gain.value=.08;o.start();o.stop(x.currentTime+.3)}catch(e){}</script>""", height=0)
+
+st_autorefresh(interval=refresh*1000, key="nifty360_refresh")
 try:
-    dhan=connect()
+    pm = get_nifty_previous_session()
+    p1,p2,p3,p4 = st.columns(4)
+    p1.metric("PREVIOUS SESSION CLOSE", f'{pm["close"]:,.2f}', f'{pm["change_pct"]:+.2f}%' if pm["change_pct"] is not None else None)
+    p2.metric("PREVIOUS SESSION HIGH", f'{pm["high"]:,.2f}')
+    p3.metric("PREVIOUS SESSION LOW", f'{pm["low"]:,.2f}')
+    p4.metric("PREVIOUS SESSION OPEN", f'{pm["open"]:,.2f}')
+    st.caption(f'Yahoo Finance · Previous completed session: {pm["date"]} · Not a live pre-market quote')
+except Exception as e:
+    st.warning(f"Yahoo Finance previous-session context unavailable: {e}")
+
+try:
+    dhan = connect()
 except Exception as e:
     st.error(f"Dhan connection failed: {e}")
     st.stop()
 
-if "opt_expiries" not in st.session_state: st.session_state.opt_expiries={}
-if "opt_last_signal" not in st.session_state: st.session_state.opt_last_signal={}
-if "opt_results" not in st.session_state: st.session_state.opt_results={}
+if "nifty360_result" not in st.session_state:
+    st.session_state.nifty360_result = None
+if "nifty360_expiries" not in st.session_state:
+    st.session_state.nifty360_expiries = []
+if "nifty360_last_signal" not in st.session_state:
+    st.session_state.nifty360_last_signal = "WAIT"
 
-if st.button("↻ Refresh all indices now",type="primary") or time.time()-st.session_state.get("opt_last_refresh",0)>=refresh:
-    errors=[]
-    progress=st.progress(0, text="Starting market-data refresh…")
-    status=st.status("Refreshing selected indices", expanded=True)
-    for ix,symbol in enumerate(selected):
-        status.write(f"Loading {symbol} ({ix+1}/{len(selected)})…")
-        progress.progress(ix/len(selected), text=f"Fetching {symbol}…")
-        cfg=INDEXES[symbol]
-        try:
-            if symbol not in st.session_state.opt_expiries:
-                st.session_state.opt_expiries[symbol]=get_expiries(dhan,cfg)
-                time.sleep(3.1)
-            expiries=st.session_state.opt_expiries[symbol]
-            if not expiries: raise RuntimeError("No active option expiries returned by Dhan.")
-            expiry=expiries[0]
-            chain,chain_spot=get_chain(dhan,cfg,expiry)
-            st.session_state.opt_last_chain_call=time.time()
+def refresh_nifty():
+    cfg = INDEXES["NIFTY"]
+    progress = st.progress(0, text="Connecting to NIFTY market data…")
+    status = st.status("Building the NIFTY market picture", expanded=True)
+    try:
+        if not st.session_state.nifty360_expiries:
+            status.write("Loading available NIFTY option expiries…")
+            expiries = get_expiries(dhan, cfg)
+            st.session_state.nifty360_expiries = expiries
+            if not expiries:
+                raise RuntimeError("Dhan returned no NIFTY expiries.")
             time.sleep(3.1)
-            spot_row={"symbol":symbol,"security_id":str(cfg["id"]),"exchange_segment":"IDX_I",
-                      "instrument_type":"INDEX","kind":"INDEX","lot_size":1}
-            spot_df=fetch_minutes(dhan,spot_row,lookback_days=3)
-            spot_value=float(spot_df["close"].iloc[-1]) if not spot_df.empty else chain_spot
-            analysis=analyse_chain(chain,spot_value,spot_df)
-            analysis["option_contract"]=select_option_contract(chain,analysis["signal"],spot_value)
-            futrow=resolve_near_future(symbol,cfg["exchange"])
-            fut_price=None; fut_change=None; fut_name=None
-            if futrow:
-                try:
-                    fdf=fetch_minutes(dhan,futrow,lookback_days=3)
-                    if not fdf.empty:
-                        fut_price=float(fdf["close"].iloc[-1]); fut_name=futrow["symbol"]
-                        fut_change=float(fdf["close"].iloc[-1]-fdf["close"].iloc[-2]) if len(fdf)>1 else None
-                except Exception as fe: errors.append(f"{symbol} futures: {fe}")
-            analysis.update({"expiry":expiry,"chain":chain,"spot_df":spot_df,
-                             "futures_price":fut_price,"futures_change":fut_change,"futures_symbol":fut_name,
-                             "updated":datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%H:%M:%S")})
-            st.session_state.opt_results[symbol]=analysis
-            sig=analysis["signal"]
-            if sig!="WAIT" and st.session_state.opt_last_signal.get(symbol)!=sig:
-                st.session_state.opt_last_signal[symbol]=sig
-                st.session_state["new_alert_"+symbol]=True
-            elif sig=="WAIT":
-                st.session_state.opt_last_signal[symbol]="WAIT"
-        except Exception as e:
-            detail = f"{symbol}: {type(e).__name__}: {repr(e)}"
-            errors.append(detail)
-            status.write(f"ERROR — {detail}")
-            status.write(traceback.format_exc(limit=5))
+        expiry = st.session_state.nifty360_expiries[0]
+        status.write(f"Loading option chain for expiry {expiry}…")
+        chain, chain_spot = get_chain(dhan, cfg, expiry)
+        progress.progress(.35, text="Option chain loaded")
         time.sleep(3.1)
-        progress.progress((ix+1)/len(selected), text=f"Processed {symbol} ({ix+1}/{len(selected)})")
-    st.session_state.opt_errors=errors
-    st.session_state.opt_last_refresh=time.time()
-    if errors:
-        status.update(label="Refresh finished with data errors", state="error", expanded=True)
-        for err in errors: status.write(err)
-    else:
-        status.update(label="All selected indices refreshed", state="complete", expanded=False)
-    progress.empty()
+        status.write("Loading NIFTY spot candles…")
+        spot_row = {"symbol":"NIFTY", "security_id":"13", "exchange_segment":"IDX_I",
+                    "instrument_type":"INDEX", "kind":"INDEX", "lot_size":1}
+        spot_df = fetch_minutes(dhan, spot_row, lookback_days=5)
+        spot_value = float(spot_df["close"].iloc[-1]) if not spot_df.empty else chain_spot
+        progress.progress(.60, text="Spot data loaded")
+        status.write("Resolving and loading the nearest NIFTY futures contract…")
+        future_row = resolve_near_future("NIFTY", "NSE")
+        future_df = pd.DataFrame()
+        future_error = None
+        if future_row:
+            try:
+                future_df = fetch_minutes(dhan, future_row, lookback_days=5)
+            except Exception as fe:
+                future_error = str(fe)
+        else:
+            future_error = "No current NIFTY futures contract was resolved from the Dhan instrument master."
+        progress.progress(.78, text="Futures lookup complete")
+        analysis = analyse_chain(chain, spot_value, spot_df)
+        analysis["option_contract"] = select_option_contract(chain, analysis["signal"], spot_value)
+        analysis.update({"expiry":expiry, "chain":chain, "spot_df":spot_df,
+                         "future_df":future_df,
+                         "futures_price":float(future_df["close"].iloc[-1]) if not future_df.empty else None,
+                         "futures_symbol":future_row["symbol"] if future_row else None,
+                         "futures_error":future_error,
+                         "updated":datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST")})
+        st.session_state.nifty360_result = analysis
+        sig = analysis["signal"]
+        if sig != "WAIT" and sig != st.session_state.nifty360_last_signal:
+            st.session_state.nifty360_new_alert = True
+        st.session_state.nifty360_last_signal = sig
+        st.session_state.nifty360_error = None
+        status.update(label="NIFTY refresh completed", state="complete", expanded=False)
+    except Exception as e:
+        st.session_state.nifty360_error = f"{type(e).__name__}: {e}"
+        status.write(st.session_state.nifty360_error)
+        status.write(traceback.format_exc(limit=5))
+        status.update(label="NIFTY refresh failed — details expanded", state="error", expanded=True)
+    finally:
+        progress.empty()
 
-st.caption(f"Last dashboard refresh: {datetime.fromtimestamp(st.session_state.get('opt_last_refresh',time.time())).strftime('%d-%b-%Y %H:%M:%S')} · Browser sound requires interaction and permission.")
-for symbol in selected:
-    if symbol not in st.session_state.opt_results:
-        st.warning(f"{symbol}: Waiting for first successful data refresh.")
-        continue
-    a=st.session_state.opt_results[symbol]
-    st.divider()
-    st.subheader("▰  "+symbol+"     ·     Expiry "+a["expiry"])
-    cols=st.columns(5)
-    cols[0].metric("SPOT",f'{a["spot"]:,.2f}' if a["spot"] else "—")
-    cols[1].metric("FUTURES",f'{a["futures_price"]:,.2f}' if a["futures_price"] else "Unavailable",
-                   f'{a["futures_change"]:+.2f}' if a["futures_change"] is not None else None)
-    cols[2].metric("PCR (OI)",f'{a["pcr"]:.2f}')
-    cols[3].metric("SUPPORT (PE OI)",f'{a["support"]:,.0f}')
-    cols[4].metric("RESISTANCE (CE OI)",f'{a["resistance"]:,.0f}')
-    vwap_text=f'{a["vwap"]:,.2f}' if a.get("vwap") is not None else "Unavailable (index volume not supplied)"
-    st.markdown(f'<div class="signalbox"><h3>{a["signal"]}</h3><b>Market trend:</b> {a.get("trend","Unknown")} &nbsp; | &nbsp; <b>Filter score:</b> Bull {a.get("bull_score",0)}/6 · Bear {a.get("bear_score",0)}/6<br/><b>What OI + price suggest:</b> {a["oi_read"]}<br/><b>Signal basis:</b> {a["why"]}<br/><b>Spot VWAP:</b> {vwap_text} &nbsp; | &nbsp; <b>Near-ATM CE OI Δ:</b> {a["near_ce_change"]:,.0f} &nbsp; | &nbsp; <b>Near-ATM PE OI Δ:</b> {a["near_pe_change"]:,.0f}<br/><small>Updated {a["updated"]}. Filter score is confluence, not a statistical win probability.</small></div>',unsafe_allow_html=True)
-    st.markdown("**Trade plan — underlying index levels (not option premium)**")
-    level_cols=st.columns(5)
-    level_values=[("Entry trigger",a.get("entry_level")),("Stop-loss",a.get("stop_level")),("Target 1",a.get("target1_level")),("Target 2",a.get("target2_level")),("ATR (5m)",a.get("atr"))]
-    for col,(label,value) in zip(level_cols,level_values):
-        col.metric(label,f"{value:,.2f}" if value is not None else "—")
-    st.caption("Entry is a spot-index breakout trigger. Select the corresponding liquid CE/PE contract separately and verify its live premium, bid/ask spread and risk before entry. If levels show —, the setup is not confirmed.")
-    option= a.get("option_contract")
-    st.markdown("**Suggested option contract — premium-based quote check**")
-    if option is None:
-        st.info("No CE/PE contract suggested because the index signal is WAIT.")
+if st.button("↻ Refresh NIFTY data now", type="primary") or st.session_state.nifty360_result is None or time.time()-st.session_state.get("nifty360_last_refresh",0)>=refresh:
+    refresh_nifty()
+    st.session_state.nifty360_last_refresh = time.time()
+
+a = st.session_state.nifty360_result
+if st.session_state.get("nifty360_error"):
+    st.error("Latest refresh error: " + st.session_state.nifty360_error)
+if a is None:
+    st.info("Waiting for a successful NIFTY data refresh. Check the expanded error panel above if it fails.")
+    st.stop()
+
+st.caption(f'Last successful update: {a["updated"]} · Option expiry: {a["expiry"]} · Data freshness depends on Dhan API delivery')
+spot = a.get("spot")
+future = a.get("futures_price")
+basis = future-spot if future is not None and spot is not None else None
+basis_pct = basis/spot*100 if basis is not None and spot else None
+
+hero_title = a["signal"]
+st.markdown(f'<div class="hero"><div class="eyebrow">NIFTY SIGNAL ENGINE · SIX-FILTER CONFLUENCE</div><div class="signal">{hero_title}</div><div class="detail">{a["why"]}</div><div style="margin-top:10px"><span class="pill">Trend: {a.get("trend","Unknown")}</span><span class="pill">Bull score: {a.get("bull_score",0)}/6</span><span class="pill">Bear score: {a.get("bear_score",0)}/6</span><span class="pill">PCR: {a.get("pcr") if a.get("pcr") is not None else "N/A"}</span></div></div>', unsafe_allow_html=True)
+
+m = st.columns(6)
+m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
+m[1].metric("NEAR FUTURES", f"{future:,.2f}" if future is not None else "Unavailable")
+m[2].metric("FUTURES BASIS", f"{basis:+,.2f}" if basis is not None else "—", f"{basis_pct:+.3f}%" if basis_pct is not None else None)
+m[3].metric("PCR · TOTAL OI", f'{a["pcr"]:.2f}' if a.get("pcr") is not None else "—")
+m[4].metric("MAX PE OI SUPPORT", f'{a["support"]:,.0f}' if a.get("support") is not None else "—")
+m[5].metric("MAX CE OI RESISTANCE", f'{a["resistance"]:,.0f}' if a.get("resistance") is not None else "—")
+
+tab_overview, tab_price, tab_options, tab_futures, tab_method = st.tabs(["◈ Overview", "⌁ Price & volume", "◎ Option chain & OI", "⇄ Futures", "ⓘ Method & data quality"])
+
+with tab_overview:
+    st.subheader("Market structure")
+    c1,c2,c3,c4 = st.columns(4)
+    c1.metric("Spot VWAP", f'{a["vwap"]:,.2f}' if a.get("vwap") is not None else "Unavailable")
+    c2.metric("5-min ATR", f'{a["atr"]:,.2f}' if a.get("atr") is not None else "—")
+    c3.metric("Near-ATM CE OI change", f'{a["near_ce_change"]:+,.0f}')
+    c4.metric("Near-ATM PE OI change", f'{a["near_pe_change"]:+,.0f}')
+    st.markdown("**Price + open-interest interpretation**")
+    st.info(a["oi_read"])
+    st.markdown("**Underlying index trade levels**")
+    lv = st.columns(5)
+    for col,(label,key) in zip(lv,[("Entry trigger","entry_level"),("Stop-loss","stop_level"),("Target 1","target1_level"),("Target 2","target2_level"),("ATR","atr")]):
+        val=a.get(key)
+        col.metric(label, f"{val:,.2f}" if val is not None else "—")
+    st.caption("These are NIFTY index levels, not option premiums. A WAIT signal means no setup passed the current confirmation rules.")
+    option=a.get("option_contract")
+    st.markdown("**Potential option contract**")
+    if not option:
+        st.info("No option candidate: the current signal is WAIT.")
     elif option.get("status")!="ready":
-        st.warning("Index signal exists, but no option contract passed liquidity checks: "+option.get("reason","Unavailable"))
+        st.warning(option.get("reason","No option contract passed liquidity checks."))
     else:
-        oc=st.columns(6)
-        oc[0].metric("Contract",f'{option["strike"]:,.0f} {option["side"]}')
-        oc[1].metric("Option LTP",f'{option["ltp"]:,.2f}')
-        oc[2].metric("Buy ask",f'{option["ask"]:,.2f}')
-        oc[3].metric("Premium SL",f'{option["stop_premium"]:,.2f}')
-        oc[4].metric("Premium T1 / T2",f'{option["target1_premium"]:,.2f} / {option["target2_premium"]:,.2f}')
-        oc[5].metric("Bid/ask spread",f'{option["spread_pct"]:.2f}%')
-        st.caption(f'Option volume: {option["volume"]:,} · OI: {option["oi"]:,} · Delta: {option["delta"] if option["delta"] is not None else "not supplied"} · Security ID: {option["security_id"] or "not supplied"}')
-        st.caption(option["risk_note"])
+        o=st.columns(6)
+        o[0].metric("Strike / side",f'{option["strike"]:,.0f} {option["side"]}')
+        o[1].metric("Option LTP",f'{option["ltp"]:,.2f}')
+        o[2].metric("Buy ask",f'{option["ask"]:,.2f}')
+        o[3].metric("Premium stop",f'{option["stop_premium"]:,.2f}')
+        o[4].metric("Premium targets",f'{option["target1_premium"]:,.2f} / {option["target2_premium"]:,.2f}')
+        o[5].metric("Spread",f'{option["spread_pct"]:.2f}%')
+        st.caption(f'Volume {option["volume"]:,} · OI {option["oi"]:,} · Delta {option["delta"] if option["delta"] is not None else "not supplied"} · {option["risk_note"]}')
 
-    chain=a["chain"]
-    spot=a["spot"] or float(chain["Strike"].median())
-    view=chain[(chain["Strike"]>=spot-1500)&(chain["Strike"]<=spot+1500)].copy()
-    st.dataframe(view,use_container_width=True,hide_index=True)
-    if st.session_state.get("new_alert_"+symbol,False) and sound:
-        components.html("""<script>
-        try { const C=window.parent; const ctx=new (C.AudioContext||C.webkitAudioContext)();
-        const o=ctx.createOscillator(),g=ctx.createGain(); o.connect(g);g.connect(ctx.destination);
-        o.frequency.value=880;g.gain.value=0.08;o.start();o.stop(ctx.currentTime+0.25); } catch(e) {}
-        </script>""",height=0)
-        st.session_state["new_alert_"+symbol]=False
+with tab_price:
+    st.subheader("NIFTY spot price action")
+    sdf=a["spot_df"].copy()
+    if not sdf.empty:
+        day=sdf[sdf.index.date==sdf.index[-1].date()].copy()
+        if not day.empty:
+            st.line_chart(day[["close"]], height=300, use_container_width=True)
+            st.markdown("**Spot candle data**")
+            st.dataframe(day.tail(40), use_container_width=True)
+        else:
+            st.info("No current-session spot candles returned.")
+    else:
+        st.warning("Spot candles unavailable.")
+    fdf=a["future_df"].copy()
+    if not fdf.empty:
+        st.subheader("Nearest futures volume")
+        fday=fdf[fdf.index.date==fdf.index[-1].date()].copy()
+        if not fday.empty:
+            st.bar_chart(fday[["volume"]], height=220, use_container_width=True)
+            st.line_chart(fday[["close"]], height=220, use_container_width=True)
+    else:
+        st.warning("Futures volume/price chart unavailable: "+str(a.get("futures_error")))
 
-for err in st.session_state.get("opt_errors",[]): st.warning(err)
-st.caption("Signal filters combine 5-minute EMA trend, recent range breakout, VWAP when volume exists, option-chain PCR, nearby OI change and option volume. OI change is versus previous-day OI—not live intraday OI build-up. Support/resistance are highest-OI strikes, not guaranteed reversal points. Entry/SL/targets are underlying index levels, not option premiums. Historical/live data, entitlements and API latency depend on Dhan.")
+with tab_options:
+    st.subheader("Full NIFTY option chain")
+    st.caption("OI, previous OI, change in OI, traded volume, IV, bid/ask and Greeks are displayed when Dhan supplies them.")
+    chain=a["chain"].copy()
+    chain["CE OI change"]=chain["CE OI"]-chain["CE Prev OI"]
+    chain["PE OI change"]=chain["PE OI"]-chain["PE Prev OI"]
+    if spot is not None:
+        width=st.selectbox("Strike range around spot",["±500","±1000","±2000","All strikes"],index=1)
+        if width!="All strikes":
+            radius=int(width.replace("±",""))
+            chain=chain[(chain["Strike"]>=spot-radius)&(chain["Strike"]<=spot+radius)]
+    st.dataframe(chain,use_container_width=True,hide_index=True)
+    st.subheader("Open-interest profile")
+    profile=chain.set_index("Strike")[["CE OI","PE OI"]].fillna(0)
+    st.bar_chart(profile, height=360, use_container_width=True)
+    st.subheader("Change in open interest")
+    changes=chain.set_index("Strike")[["CE OI change","PE OI change"]].fillna(0)
+    st.bar_chart(changes, height=320, use_container_width=True)
+    st.caption("Dhan option-chain OI change is compared with previous OI as supplied by the API. It is not a stored tick-by-tick intraday OI history.")
+
+with tab_futures:
+    st.subheader("NIFTY futures intelligence")
+    if future is not None:
+        st.metric("Resolved contract",a.get("futures_symbol") or "Nearest available contract",f"Basis {basis:+,.2f}" if basis is not None else None)
+        fdf=a["future_df"]
+        if not fdf.empty:
+            st.line_chart(fdf[["close"]],height=300,use_container_width=True)
+            st.bar_chart(fdf[["volume"]],height=220,use_container_width=True)
+            st.dataframe(fdf.tail(60),use_container_width=True)
+    else:
+        st.warning("Futures feed unavailable. "+str(a.get("futures_error")))
+    st.caption("Futures volume is from Dhan intraday candles. Intraday futures OI is not currently requested or stored by this app.")
+
+with tab_method:
+    st.subheader("What the engine checks")
+    st.markdown("""
+    - **Trend:** 5-minute EMA 9 versus EMA 21.
+    - **Price action:** close beyond the prior three completed 5-minute bars.
+    - **VWAP:** calculated from NIFTY spot candles only when Dhan supplies usable volume.
+    - **Option positioning:** total put/call OI, PCR, highest-OI strikes and nearby OI changes.
+    - **Participation:** nearby CE versus PE traded volume.
+    - **Futures context:** nearest resolved futures contract, spot-futures basis, price and volume.
+    """)
+    st.warning("A six-filter score is a confluence score, not a measured probability of profit. OI and volume snapshots can be delayed or incomplete. Signals are not backtested guarantees.")
+    st.markdown("**Data limitations**")
+    st.write("- Yahoo Finance is used only for previous-session NIFTY context; it is not treated as a live pre-open feed.")
+    st.write("- Dhan option-chain fields and futures availability depend on your API entitlement and current response schema.")
+    st.write("- The app does not maintain historical intraday option OI snapshots; previous-OI differences must not be described as live OI build-up.")
+    st.write("- No orders are placed. Verify live quotes and risk independently before any trade.")
+
+if st.session_state.get("nifty360_new_alert",False) and sound:
+    components.html("""<script>try{const C=window.parent;const x=new(C.AudioContext||C.webkitAudioContext)();const o=x.createOscillator(),g=x.createGain();o.connect(g);g.connect(x.destination);o.frequency.value=880;g.gain.value=.08;o.start();o.stop(x.currentTime+.28)}catch(e){}</script>""",height=0)
+    st.session_state.nifty360_new_alert=False
+
+st.caption("NIFTY 50 only · Signal research workspace · Not investment advice · Market data timestamps and availability are provider-dependent.")
