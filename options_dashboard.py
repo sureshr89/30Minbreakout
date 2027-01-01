@@ -254,7 +254,8 @@ def analyse_chain(df, spot, spot_candles):
         "entry_level": entry, "stop_level": stop, "target1_level": t1, "target2_level": t2,
         "bull_score": bs, "bear_score": rs, "trend": trend, "recent_high": recent_high,
         "recent_low": recent_low, "atr": atr, "completed_5m_bars": completed_count,
-        "volume_ratio": volume_ratio, "data_fresh": data_fresh, "last_candle_age_seconds": last_candle_age_seconds,\n        "oi_reference_available": oi_reference_available, "bull_checks": bull, "bear_checks": bear
+        "volume_ratio": volume_ratio, "data_fresh": data_fresh, "last_candle_age_seconds": last_candle_age_seconds,
+        "oi_reference_available": oi_reference_available, "bull_checks": bull, "bear_checks": bear
     }
 
 def select_option_contract(chain, signal, spot):
