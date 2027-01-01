@@ -105,9 +105,36 @@ def refresh_nifty():
             future_error = f"{type(fe).__name__}: {fe}"
         progress.progress(.78, text="Futures lookup complete")
         analysis = analyse_chain(chain, spot_value, spot_df)
-        analysis["spot_levels"] = calculate_intraday_levels(spot_df, spot_value, chain, oi_candles=future_df, confirmation_candles=future_df)
+        def make_session_refs(frame):
+            if frame is None or frame.empty:
+                return {}
+            daily = frame.groupby(frame.index.date).agg(
+                open=("open", "first"), high=("high", "max"),
+                low=("low", "min"), close=("close", "last")
+            ).sort_index()
+            if daily.empty:
+                return {}
+            latest = daily.iloc[-1]
+            is_today = str(daily.index[-1]) == datetime.now(IST).date().isoformat()
+            previous = daily.iloc[-2] if len(daily) >= 2 else None
+            return {
+                "today_open": float(latest["open"]) if is_today else None,
+                "today_high": float(latest["high"]) if is_today else None,
+                "today_low": float(latest["low"]) if is_today else None,
+                "previous_open": float(previous["open"]) if previous is not None else None,
+                "previous_high": float(previous["high"]) if previous is not None else None,
+                "previous_low": float(previous["low"]) if previous is not None else None,
+                "previous_close": float(previous["close"]) if previous is not None else None,
+            }
+        spot_refs = make_session_refs(spot_df)
+        future_refs = make_session_refs(future_df)
+        analysis["spot_levels"] = calculate_intraday_levels(
+            spot_df, spot_value, chain, oi_candles=future_df,
+            confirmation_candles=future_df, session_levels=spot_refs)
         future_value = float(future_df["close"].iloc[-1]) if not future_df.empty else None
-        analysis["future_levels"] = calculate_intraday_levels(future_df, future_value, chain, oi_candles=future_df, confirmation_candles=future_df) if future_value is not None else None
+        analysis["future_levels"] = calculate_intraday_levels(
+            future_df, future_value, chain, oi_candles=future_df,
+            confirmation_candles=future_df, session_levels=future_refs) if future_value is not None else None
         analysis["futures_oi"] = (float(future_df["open_interest"].iloc[-1])
                                   if not future_df.empty and "open_interest" in future_df
                                   and pd.notna(future_df["open_interest"].iloc[-1]) else None)
