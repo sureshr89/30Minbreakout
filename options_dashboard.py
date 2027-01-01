@@ -31,9 +31,11 @@ def get_chain(dhan, cfg, expiry):
             "CE LTP": ce.get("last_price"), "CE OI": ce.get("oi"), "CE Prev OI": ce.get("previous_oi"),
             "CE Vol": ce.get("volume"), "CE IV": ce.get("implied_volatility"),
             "CE Bid": ce.get("top_bid_price"), "CE Ask": ce.get("top_ask_price"),
+            "CE Security ID": ce.get("security_id"), "CE Delta": (ce.get("greeks") or {}).get("delta") if isinstance(ce.get("greeks"), dict) else ce.get("delta"),
             "PE LTP": pe.get("last_price"), "PE OI": pe.get("oi"), "PE Prev OI": pe.get("previous_oi"),
             "PE Vol": pe.get("volume"), "PE IV": pe.get("implied_volatility"),
             "PE Bid": pe.get("top_bid_price"), "PE Ask": pe.get("top_ask_price"),
+            "PE Security ID": pe.get("security_id"), "PE Delta": (pe.get("greeks") or {}).get("delta") if isinstance(pe.get("greeks"), dict) else pe.get("delta"),
         })
     df = pd.DataFrame(rows).sort_values("Strike").reset_index(drop=True)
     if df.empty:
@@ -117,6 +119,47 @@ def analyse_chain(df, spot, spot_candles):
             "near_ce_vol":ce_vol,"near_pe_vol":pe_vol,"oi_read":oi_read,"signal":signal,"why":why,
             "entry_level":entry,"stop_level":stop,"target1_level":t1,"target2_level":t2,
             "bull_score":bs,"bear_score":rs,"trend":trend,"recent_high":recent_high,"recent_low":recent_low,"atr":atr}
+
+def select_option_contract(chain, signal):
+    """Select a liquid near-ATM option; premium levels are indicative, not execution instructions."""
+    if signal not in ("BUY CE — trigger confirmation", "BUY PE — trigger confirmation"):
+        return None
+    side = "CE" if "CE" in signal else "PE"
+    rows = chain.copy()
+    cols = [f"{side} LTP", f"{side} Bid", f"{side} Ask", f"{side} Vol", f"{side} OI"]
+    if any(col not in rows for col in cols):
+        return {"status":"unavailable", "reason":"Required option quote fields are missing."}
+    for col in cols:
+        rows[col] = pd.to_numeric(rows[col], errors="coerce")
+    rows = rows.dropna(subset=[f"{side} LTP",f"{side} Bid",f"{side} Ask"])
+    rows = rows[(rows[f"{side} LTP"]>0)&(rows[f"{side} Bid"]>0)&(rows[f"{side} Ask"]>=rows[f"{side} Bid"])]
+    if rows.empty:
+        return {"status":"unavailable", "reason":"No valid live bid/ask quotes."}
+    rows["spread_pct"]=(rows[f"{side} Ask"]-rows[f"{side} Bid"])/((rows[f"{side} Ask"]+rows[f"{side} Bid"])/2)
+    rows=rows[(rows["spread_pct"]<=0.03)&(rows[f"{side} Vol"]>0)&(rows[f"{side} OI"]>0)]
+    if rows.empty:
+        return {"status":"unavailable", "reason":"No contract passed the spread (3%), volume and OI liquidity checks."}
+    delta_col=f"{side} Delta"
+    if delta_col in rows:
+        rows[delta_col]=pd.to_numeric(rows[delta_col],errors="coerce")
+        rows["_delta_penalty"]=(rows[delta_col].abs()-0.55).abs()
+        rows.loc[rows[delta_col].isna(),"_delta_penalty"]=0.25
+    else:
+        rows["_delta_penalty"]=0.25
+    rows["_atm_distance"]=(rows["Strike"]-float(rows["Strike"].median())).abs()
+    chosen=rows.sort_values(["_delta_penalty","spread_pct",f"{side} Vol"],ascending=[True,True,False]).iloc[0]
+    ltp=float(chosen[f"{side} LTP"]); bid=float(chosen[f"{side} Bid"]); ask=float(chosen[f"{side} Ask"])
+    sid=chosen.get(f"{side} Security ID")
+    entry=ask
+    return {"status":"ready","side":side,"strike":float(chosen["Strike"]),
+        "security_id":str(int(sid)) if pd.notna(sid) and str(sid).strip() else None,
+        "ltp":ltp,"bid":bid,"ask":ask,"spread_pct":float(chosen["spread_pct"])*100,
+        "volume":int(chosen[f"{side} Vol"]),"oi":int(chosen[f"{side} OI"]),
+        "delta":float(chosen[delta_col]) if delta_col in chosen and pd.notna(chosen[delta_col]) else None,
+        "entry_premium":entry,"stop_premium":round(entry*0.80,2),
+        "target1_premium":round(entry*1.20,2),"target2_premium":round(entry*1.40,2),
+        "risk_note":"Indicative only: entry at ask, 20% premium stop, +20%/+40% targets. Actual fills, slippage and option volatility can differ."}
+
 
 def resolve_near_future(symbol, exchange):
     try:
