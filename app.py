@@ -201,10 +201,9 @@ def show_level_set(title, levels):
         st.caption(f'5m ATR: {levels["atr"]:,.2f} · Volume baseline not ready')
     if levels.get("futures_oi_read") and levels["futures_oi_read"] != "Unavailable":
         st.caption("Futures OI: " + levels["futures_oi_read"])
-    reasons = [levels.get("buy_reason"), levels.get("sell_reason")]
-    for reason in reasons:
-        if reason:
-            st.caption(reason)
+    st.markdown("**Level checks**")
+    st.caption(levels.get("buy_reason") or "BUY: not enough data to assess.")
+    st.caption(levels.get("sell_reason") or "SELL: not enough data to assess.")
 show_level_set("NIFTY SPOT", spot_levels)
 with st.expander("Nearest NIFTY futures levels and OI", expanded=False):
     show_level_set("NIFTY FUTURES", future_levels or {})
