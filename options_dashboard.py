@@ -368,7 +368,7 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         if not below.empty and below["PE OI"].max() > 0:
             result["pe_oi_wall"] = float(below.loc[below["PE OI"].idxmax(), "Strike"])
 
-    # HH/HL and LH/LL are used as directional context, not as a fixed RR multiplier.
+    # HH/HL and LH/LL are context; OI is a confirmation clue, not a guaranteed direction.
     recent = bars.tail(8)
     rising_structure = (len(recent) >= 6 and float(recent["high"].tail(3).mean()) >
                         float(recent["high"].head(3).mean()) and
@@ -381,47 +381,67 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     buy_oi_support = "long build-up" in oi_read or "short-covering" in oi_read
     sell_oi_support = "short build-up" in oi_read or "long-unwinding" in oi_read
 
+    # Nearby option OI walls can be a target only if they are beyond the trigger.
+    buy_trigger = sell_trigger = None
+    buy_target = sell_target = None
     if upper:
         swing_i, swing = min(upper, key=lambda item: item[1])
-        trigger = swing + max(0.05 * atr, 0.5)
-        # Invalidation belongs below the latest meaningful HL, not an arbitrary ATR multiple.
-        prior_lows = [v for i, v in swing_lows if i < swing_i and v < trigger]
+        buy_trigger = swing + max(0.05 * atr, 0.5)
+        prior_lows = [v for i, v in swing_lows if i < swing_i and v < buy_trigger]
         structural_low = max(prior_lows[-3:]) if prior_lows else float(bars["low"].tail(5).min())
-        stop = structural_low - max(0.03 * atr, 0.5)
-        risk = trigger - stop
-        # Target is the next opposing structure/OI wall; never manufacture a fixed 1:2 target.
-        targets = [v for _, v in swing_highs if v > trigger]
-        if result["ce_oi_wall"] is not None and result["ce_oi_wall"] > trigger:
+        buy_stop = structural_low - max(0.03 * atr, 0.5)
+        buy_risk = buy_trigger - buy_stop
+        targets = [v for _, v in swing_highs if v > buy_trigger]
+        if result["ce_oi_wall"] is not None and result["ce_oi_wall"] > buy_trigger:
             targets.append(result["ce_oi_wall"])
-        target = min(targets) if targets else None
-        if target is not None and target - trigger > max_gap:
-            target = None
-        if risk > 0 and target is not None and target > trigger and vol_support:
-            result.update({"buy_above": trigger, "buy_sl": stop, "buy_target": target})
-            result["buy_reason"] = "Nearby swing resistance; " + ("HH/HL structure" if rising_structure else "structure not clearly rising") + f"; {result['volume_read']}; " + (oi_read if oi_read != "Unavailable" else "futures OI unavailable") + "; target at next resistance/OI wall."
+        buy_target = min(targets) if targets else None
+        if buy_target is not None and buy_target - buy_trigger > max_gap:
+            buy_target = None
+        buy_blockers = []
+        if buy_risk <= 0: buy_blockers.append("structural stop is not valid")
+        if buy_target is None: buy_blockers.append("no next swing high or CE OI wall within the intraday range")
+        if not vol_support: buy_blockers.append("latest volume is below 0.80x its 20-bar average")
+        if buy_target is not None and buy_risk > 0 and vol_support:
+            result.update({"buy_above": buy_trigger, "buy_sl": buy_stop, "buy_target": buy_target})
+            oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
+            result["buy_reason"] = ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + f"; volume {vr:.2f}x" if vr is not None else ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + "; volume baseline unavailable"
+            result["buy_reason"] += f"; {oi_text}; target is next swing/CE OI resistance."
+        else:
+            result["buy_reason"] = "BUY levels withheld: " + "; ".join(buy_blockers or ["confirmation incomplete"])
+    else:
+        result["buy_reason"] = "BUY levels withheld: no confirmed swing high within the nearby intraday range."
+
     if lower:
         swing_i, swing = max(lower, key=lambda item: item[1])
-        trigger = swing - max(0.05 * atr, 0.5)
-        prior_highs = [v for i, v in swing_highs if i < swing_i and v > trigger]
+        sell_trigger = swing - max(0.05 * atr, 0.5)
+        prior_highs = [v for i, v in swing_highs if i < swing_i and v > sell_trigger]
         structural_high = min(prior_highs[-3:]) if prior_highs else float(bars["high"].tail(5).max())
-        stop = structural_high + max(0.03 * atr, 0.5)
-        risk = stop - trigger
-        targets = [v for _, v in swing_lows if v < trigger]
-        if result["pe_oi_wall"] is not None and result["pe_oi_wall"] < trigger:
+        sell_stop = structural_high + max(0.03 * atr, 0.5)
+        sell_risk = sell_stop - sell_trigger
+        targets = [v for _, v in swing_lows if v < sell_trigger]
+        if result["pe_oi_wall"] is not None and result["pe_oi_wall"] < sell_trigger:
             targets.append(result["pe_oi_wall"])
-        target = max(targets) if targets else None
-        if target is not None and trigger - target > max_gap:
-            target = None
-        if risk > 0 and target is not None and target < trigger and vol_support:
-            result.update({"sell_below": trigger, "sell_sl": stop, "sell_target": target})
-            result["sell_reason"] = "Nearby swing support; " + ("LH/LL structure" if falling_structure else "structure not clearly falling") + f"; {result['volume_read']}; " + (oi_read if oi_read != "Unavailable" else "futures OI unavailable") + "; target at next support/OI wall."
+        sell_target = max(targets) if targets else None
+        if sell_target is not None and sell_trigger - sell_target > max_gap:
+            sell_target = None
+        sell_blockers = []
+        if sell_risk <= 0: sell_blockers.append("structural stop is not valid")
+        if sell_target is None: sell_blockers.append("no next swing low or PE OI wall within the intraday range")
+        if not vol_support: sell_blockers.append("latest volume is below 0.80x its 20-bar average")
+        if sell_target is not None and sell_risk > 0 and vol_support:
+            result.update({"sell_below": sell_trigger, "sell_sl": sell_stop, "sell_target": sell_target})
+            oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
+            result["sell_reason"] = ("LH/LL structure present" if falling_structure else "LH/LL structure not confirmed") + (f"; volume {vr:.2f}x" if vr is not None else "; volume baseline unavailable")
+            result["sell_reason"] += f"; {oi_text}; target is next swing/PE OI support."
+        else:
+            result["sell_reason"] = "SELL levels withheld: " + "; ".join(sell_blockers or ["confirmation incomplete"])
+    else:
+        result["sell_reason"] = "SELL levels withheld: no confirmed swing low within the nearby intraday range."
 
     if result["buy_above"] is None and result["sell_below"] is None:
-        result["reason"] = ("No clean nearby structure/target, or volume participation is too light; levels withheld."
-                            if vr is not None and vr < 0.80 else
-                            "No clean nearby swing with a realistic next structure/OI target inside the intraday range.")
+        result["reason"] = "No complete entry, structural stop and realistic nearby target on either side. See BUY/SELL checks below."
     else:
-        result["reason"] = "Levels use completed 5-minute swings, structural invalidation, volume participation and nearby option-OI walls. Futures OI is used as live context only when Dhan supplies candle history."
+        result["reason"] = "Levels use completed 5-minute swings, structural invalidation, volume participation and nearby option-OI walls. Futures OI is used as confirmation context only when Dhan supplies candle history."
     return result
 
 def select_option_contract(chain, signal, spot):
