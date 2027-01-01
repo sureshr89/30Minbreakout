@@ -209,13 +209,14 @@ def refresh_nifty():
         alignment_now = analysis.get("spot_futures_alignment", "Alignment unavailable")
         fifteen_now = levels.get("structure_15m", "15m confirmation unavailable")
         volume_now = levels.get("volume_ratio")
-        # A trigger is actionable only when the completed 5m cross also has
-        # adequate futures participation, matching 15m structure and spot/futures direction.
+        # The completed NIFTY SPOT 5m cross is the entry event.
+        # Futures alignment and 15m structure remain visible context, not hard vetoes.
+        # Require fresh, usable participation data, but do not demand a high volume spike.
         eligible = set()
         if volume_now is not None and volume_now >= 0.80:
-            if "buy" in new_triggered and fifteen_now == "15m rising structure" and alignment_now == "Aligned upward":
+            if "buy" in new_triggered:
                 eligible.add("buy")
-            if "sell" in new_triggered and fifteen_now == "15m falling structure" and alignment_now == "Aligned downward":
+            if "sell" in new_triggered:
                 eligible.add("sell")
         active_trigger = st.session_state.get("nifty360_active_trigger")
         now_epoch = time.time()
@@ -275,21 +276,25 @@ future_levels = a.get("future_levels") or {}
 s5 = spot_levels.get("structure_5m", "Mixed")
 s15 = spot_levels.get("structure_15m", "15m confirmation unavailable")
 alignment = a.get("spot_futures_alignment", "Alignment unavailable")
-if s5 == "Rising" and s15 == "15m rising structure" and alignment == "Aligned upward":
-    market_direction = "BULLISH"
-elif s5 == "Falling" and s15 == "15m falling structure" and alignment == "Aligned downward":
-    market_direction = "BEARISH"
+if s5 == "Rising":
+    market_direction = "BULLISH" if s15 == "15m rising structure" else "MILD BULLISH"
+elif s5 == "Falling":
+    market_direction = "BEARISH" if s15 == "15m falling structure" else "MILD BEARISH"
+elif s15 == "15m rising structure":
+    market_direction = "MILD BULLISH"
+elif s15 == "15m falling structure":
+    market_direction = "MILD BEARISH"
 else:
     market_direction = "NEUTRAL"
 st.markdown("### NIFTY MARKET DIRECTION")
 with st.container(border=True):
     st.subheader(market_direction)
-    if market_direction == "BULLISH":
-        suggestion = "Bullish bias: wait for BUY ABOVE confirmation. Avoid chasing before a completed 5-minute close."
-    elif market_direction == "BEARISH":
-        suggestion = "Bearish bias: wait for SELL BELOW confirmation. Avoid chasing before a completed 5-minute close."
+    if market_direction in ("BULLISH", "MILD BULLISH"):
+        suggestion = "Upward spot structure. Prefer BUY ABOVE setups; 15-minute structure is " + str(s15) + ". Wait for a completed 5-minute level break."
+    elif market_direction in ("BEARISH", "MILD BEARISH"):
+        suggestion = "Downward spot structure. Prefer SELL BELOW setups; 15-minute structure is " + str(s15) + ". Wait for a completed 5-minute level break."
     else:
-        suggestion = "Neutral market: no clear directional edge. Wait for structure and spot/futures confirmation."
+        suggestion = "No clear 5-minute or 15-minute direction. Wait for a nearby level to form."
     st.markdown("**Market suggestion**")
     st.write(suggestion)
 st.markdown("### NIFTY intraday reference levels")
