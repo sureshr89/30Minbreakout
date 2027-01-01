@@ -188,8 +188,22 @@ def refresh_nifty():
                          "futures_symbol":future_row["symbol"] if future_row else None,
                          "futures_error":future_error,
                          "updated":datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST")})
+        previous_result = st.session_state.get("nifty360_result")
+        def level_signature(data):
+            if not data:
+                return None
+            spot_set = data.get("spot_levels") or {}
+            future_set = data.get("future_levels") or {}
+            keys = ("buy_above", "buy_sl", "buy_target", "sell_below", "sell_sl", "sell_target")
+            return tuple(spot_set.get(k) for k in keys) + tuple(future_set.get(k) for k in keys)
+        old_signature = level_signature(previous_result)
+        new_signature = level_signature(analysis)
+        has_active_levels = any((analysis.get("spot_levels") or {}).get(k) is not None
+                                for k in ("buy_above", "sell_below"))
         st.session_state.nifty360_result = analysis
-        st.session_state.nifty360_new_alert = False
+        st.session_state.nifty360_new_alert = (
+            old_signature is not None and new_signature != old_signature and has_active_levels
+        )
         st.session_state.nifty360_error = None
         status.update(label="NIFTY refresh completed", state="complete", expanded=False)
     except Exception as e:
