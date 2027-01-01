@@ -365,7 +365,14 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     vol_bars = completed_bars(vol_source) if vol_source is not None else pd.DataFrame()
     if vol_bars.empty and volume_candles is None:
         vol_bars = bars
-    if len(vol_bars) >= 21:
+    volume_feed_fresh = False
+    if vol_source is not None and not vol_source.empty:
+        volume_ts = vol_source.index.max()
+        volume_now = pd.Timestamp.now(tz=volume_ts.tz) if volume_ts.tz is not None else pd.Timestamp.now()
+        volume_feed_fresh = (volume_now - volume_ts).total_seconds() <= 240
+    elif volume_candles is None:
+        volume_feed_fresh = True
+    if len(vol_bars) >= 21 and volume_feed_fresh:
         baseline = float(vol_bars["volume"].iloc[-21:-1].mean())
         latest_vol = float(vol_bars["volume"].iloc[-1])
         if baseline > 0:
@@ -377,7 +384,12 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
 
     # Futures OI is genuinely intraday only when Dhan returns a time series of OI candles.
     oi_bars = completed_bars(oi_candles) if oi_candles is not None else pd.DataFrame()
-    if not oi_bars.empty and "open_interest" in oi_bars and len(oi_bars) >= 2:
+    oi_feed_fresh = False
+    if oi_candles is not None and not oi_candles.empty:
+        oi_ts = oi_candles.index.max()
+        oi_now = pd.Timestamp.now(tz=oi_ts.tz) if oi_ts.tz is not None else pd.Timestamp.now()
+        oi_feed_fresh = (oi_now - oi_ts).total_seconds() <= 240
+    if oi_feed_fresh and not oi_bars.empty and "open_interest" in oi_bars and len(oi_bars) >= 2:
         oi_series = pd.to_numeric(oi_bars["open_interest"], errors="coerce").dropna()
         if len(oi_series) >= 2:
             oi_delta = float(oi_series.iloc[-1] - oi_series.iloc[-2])
