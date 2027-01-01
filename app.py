@@ -191,17 +191,36 @@ if opt and (option_age_seconds is None or option_age_seconds > 240):
 if opt:
     sig = opt.get("signal", "WAIT")
     available_cards = [v for v in st.session_state.get("market_cards_data", {}).values() if not v.get("error") and all(k in v for k in ("price","today_open","previous_close"))]
-    all_bullish = len(available_cards) == 5 and all(v["price"] > v["today_open"] and v["price"] > v["previous_close"] for v in available_cards)
-    all_bearish = len(available_cards) == 5 and all(v["price"] < v["today_open"] and v["price"] < v["previous_close"] for v in available_cards)
+    index_states = []
+    for v in available_cards:
+        above_open = v["price"] > v["today_open"]
+        above_prev = v["price"] > v["previous_close"]
+        below_open = v["price"] < v["today_open"]
+        below_prev = v["price"] < v["previous_close"]
+        index_states.append("BULLISH" if above_open and above_prev else
+                            "BEARISH" if below_open and below_prev else "MIXED")
+    all_bullish = len(index_states) == 5 and all(s == "BULLISH" for s in index_states)
+    all_bearish = len(index_states) == 5 and all(s == "BEARISH" for s in index_states)
+    mixed_indices = len(index_states) == 5 and any(s == "BULLISH" for s in index_states) and any(s == "BEARISH" for s in index_states)
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
     bullish = sig.startswith("BUY CE") and all_bullish and entry_window_open
     bearish = sig.startswith("BUY PE") and all_bearish and entry_window_open
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
-    # Missing EMA history is not proof of a sideways market. Disable neutral
-    # candidates until a real range/convergence test is implemented.
-    sideways = False
-    neutral = False
+    # Mixed five-index direction is required for neutral evaluation. Existing
+    # range, PCR and data-quality checks remain additional filters.
+    neutral_range = (
+        spot_now is not None and support_now is not None and resistance_now is not None
+        and min(support_now, resistance_now) <= spot_now <= max(support_now, resistance_now)
+    )
+    neutral = (
+        mixed_indices and sig == "WAIT" and entry_window_open
+        and opt.get("data_fresh", False)
+        and opt.get("completed_5m_bars", 0) >= 25
+        and opt.get("atr") is not None and opt.get("vwap") is not None
+        and pcr_now is not None and 0.90 <= pcr_now <= 1.10
+        and neutral_range
+    )
     signal_title = ("BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else
                     "BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else
                     "NEUTRAL — IRON CONDOR CANDIDATE" if neutral else
@@ -216,8 +235,8 @@ if opt:
     elif bearish:
         sell_legs = [liquid_sell_strike(chain_for_sell, "CE", spot_for_sell)]
     elif neutral:
-        sell_legs = [liquid_sell_strike(chain_for_sell, "PE", spot_for_sell),
-                     liquid_sell_strike(chain_for_sell, "CE", spot_for_sell)]
+        # Do not present partial Iron Condor legs as an executable setup.
+        sell_legs = []
     sell_legs = [leg for leg in sell_legs if leg is not None]
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
@@ -225,7 +244,9 @@ if opt:
         f'<div style="font-size:1.05rem;font-weight:850;color:{signal_color};margin:7px 0;">{signal_title}</div>'
         f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
         unsafe_allow_html=True)
-    if bullish or bearish or neutral:
+    if neutral:
+        st.info("Mixed five-index direction and neutral checks passed. Complete four-leg Iron Condor pricing is not implemented yet; do not enter a trade from this candidate alone.")
+    if bullish or bearish:
         if sell_legs:
             st.markdown("**Liquid sell strike candidate(s) only**")
             for leg in sell_legs:
@@ -235,8 +256,6 @@ if opt:
             st.warning("No sell strike currently passes the liquidity filter. Do not force a trade.")
     pcr_value = opt.get("pcr")
     pcr_text = f"{pcr_value:.2f}" if pcr_value is not None else "Unavailable"
-    if neutral:
-        st.caption("Neutral setup: range and PCR filters pass. Iron Condor is only a candidate; check expiry-specific strike liquidity, bid/ask, IV and defined max loss before any trade.")
     st.caption(f'PCR {pcr_text} · CE OI {opt.get("ce_oi",0):,.0f} · PE OI {opt.get("pe_oi",0):,.0f} · Near-ATM CE OI reference change {opt.get("near_ce_change",0):+,.0f} · PE OI reference change {opt.get("near_pe_change",0):+,.0f} · Expiry {st.session_state.get("option_analysis_expiry","—")}')
 elif st.session_state.get("option_analysis_error"):
     st.warning("Option analysis unavailable: " + st.session_state.option_analysis_error)
