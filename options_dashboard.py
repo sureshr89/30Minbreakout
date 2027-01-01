@@ -102,10 +102,12 @@ def get_chain(dhan, cfg, expiry):
             "CE LTP": ce.get("last_price"), "CE OI": ce.get("oi"), "CE Prev OI": ce.get("previous_oi"),
             "CE Vol": ce.get("volume"), "CE IV": ce.get("implied_volatility"),
             "CE Bid": ce.get("top_bid_price"), "CE Ask": ce.get("top_ask_price"),
+            "CE Bid Qty": ce.get("top_bid_quantity"), "CE Ask Qty": ce.get("top_ask_quantity"),
             "CE Security ID": ce.get("security_id"), "CE Delta": (ce.get("greeks") or {}).get("delta") if isinstance(ce.get("greeks"), dict) else ce.get("delta"),
             "PE LTP": pe.get("last_price"), "PE OI": pe.get("oi"), "PE Prev OI": pe.get("previous_oi"),
             "PE Vol": pe.get("volume"), "PE IV": pe.get("implied_volatility"),
             "PE Bid": pe.get("top_bid_price"), "PE Ask": pe.get("top_ask_price"),
+            "PE Bid Qty": pe.get("top_bid_quantity"), "PE Ask Qty": pe.get("top_ask_quantity"),
             "PE Security ID": pe.get("security_id"), "PE Delta": (pe.get("greeks") or {}).get("delta") if isinstance(pe.get("greeks"), dict) else pe.get("delta"),
         })
     if not rows:
