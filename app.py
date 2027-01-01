@@ -8,6 +8,41 @@ from streamlit_autorefresh import st_autorefresh
 from dhan_client import connect, fetch_minutes
 from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, select_option_contract, resolve_near_future
 
+YAHOO_TICKERS = {
+    "NIFTY": "^NSEI",
+    "BANKNIFTY": "^NSEBANK",
+    "SENSEX": "^BSESN",
+}
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_premarket_context(symbol):
+    """Yahoo Finance daily history for previous-session context, not a live pre-open quote."""
+    ticker = YAHOO_TICKERS.get(symbol)
+    if not ticker:
+        return None, "Yahoo Finance ticker not configured for this index."
+    try:
+        import yfinance as yf
+        hist = yf.Ticker(ticker).history(period="10d", interval="1d", auto_adjust=False)
+        if hist is None or hist.empty or len(hist) < 2:
+            return None, "Yahoo Finance did not return enough daily history."
+        hist = hist.dropna(subset=["Open", "High", "Low", "Close"])
+        if len(hist) < 2:
+            return None, "Yahoo Finance history is incomplete."
+        prev = hist.iloc[-1]
+        prior = hist.iloc[-2]
+        change = (float(prev["Close"]) / float(prior["Close"]) - 1) * 100 if float(prior["Close"]) else None
+        return {
+            "date": str(hist.index[-1].date()),
+            "close": float(prev["Close"]),
+            "high": float(prev["High"]),
+            "low": float(prev["Low"]),
+            "open": float(prev["Open"]),
+            "previous_close": float(prior["Close"]),
+            "day_change_pct": change,
+        }, None
+    except Exception as exc:
+        return None, f"Yahoo Finance unavailable: {exc}"
+
 st.set_page_config(page_title="Index Options 360", page_icon="📊", layout="wide")
 st.markdown("""
 <style>
@@ -34,6 +69,20 @@ small{color:#9aa8bc}
 """,unsafe_allow_html=True)
 st.title("📊 INDEX OPTIONS 360")
 st.caption("LIVE MARKET WORKSPACE  /  SPOT + FUTURES + OPTIONS  /  SIGNALS ONLY — NO ORDERS")
+st.subheader("Pre-market context · Yahoo Finance")
+st.caption("Previous completed trading session only. This is historical context, not a live pre-open indication or guaranteed opening forecast.")
+pm_cols = st.columns(len(INDEXES))
+for pm_col, pm_symbol in zip(pm_cols, INDEXES):
+    pm, pm_error = get_premarket_context(pm_symbol)
+    with pm_col:
+        if pm:
+            pm_col.metric(pm_symbol + " prev. close", f'{pm["close"]:,.2f}',
+                          f'{pm["day_change_pct"]:+.2f}%' if pm["day_change_pct"] is not None else None)
+            pm_col.caption(f'Prev session {pm["date"]} · H {pm["high"]:,.2f} · L {pm["low"]:,.2f}')
+        else:
+            pm_col.metric(pm_symbol + " prev. close", "Unavailable")
+            pm_col.caption(pm_error)
+
 with st.sidebar:
     st.header("Dashboard controls")
     selected=st.multiselect("Indices to monitor",list(INDEXES),default=list(INDEXES))
