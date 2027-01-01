@@ -45,7 +45,7 @@ st.title("📈 NIFTY SIGNAL PRO")
 st.caption("ONE INDEX. DEEPER ANALYSIS. SPOT · FUTURES · OPTIONS · OPEN INTEREST · PRICE ACTION · VOLUME")
 with st.sidebar:
     st.markdown("## Control room")
-    refresh = st.selectbox("Auto-refresh", [60, 90, 120, 180], index=1, format_func=lambda x: f"Every {x} seconds")
+    refresh = st.selectbox("Auto-refresh", [60, 90, 120, 180], index=0, format_func=lambda x: f"Every {x} seconds")
     sound = st.checkbox("Sound on level refresh", value=False)
     test_sound = st.button("🔔 Test sound")
     st.divider()
