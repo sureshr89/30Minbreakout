@@ -14,7 +14,7 @@ from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, c
 IST = ZoneInfo("Asia/Kolkata")
 
 
-st.set_page_config(page_title="NIFTY 50 | Market Intelligence 360", page_icon="📈", layout="wide")
+st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
 st.markdown("""
 <style>
 :root{color-scheme:dark}
@@ -41,7 +41,7 @@ small{color:#9aabc2}
 </style>
 """, unsafe_allow_html=True)
 
-st.title("📈 NIFTY 50 · MARKET INTELLIGENCE 360")
+st.title("📈 NIFTY SIGNAL PRO")
 st.caption("ONE INDEX. DEEPER ANALYSIS. SPOT · FUTURES · OPTIONS · OPEN INTEREST · PRICE ACTION · VOLUME")
 with st.sidebar:
     st.markdown("## Control room")
