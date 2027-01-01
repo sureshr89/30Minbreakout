@@ -11,9 +11,9 @@ def connect():
         raise RuntimeError("Add Dhan credentials to .streamlit/secrets.toml (never commit the file).")
     return dhanhq(DhanContext(client_id, token))
 
-def fetch_minutes(dhan, row):
+def fetch_minutes(dhan, row, lookback_days=40):
     end = datetime.now()
-    start = end - timedelta(days=5)
+    start = end - timedelta(days=int(lookback_days))
     result = dhan.intraday_minute_data(
         security_id=str(row["security_id"]),
         exchange_segment=str(row["exchange_segment"]),
