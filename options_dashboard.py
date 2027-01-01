@@ -51,6 +51,17 @@ def get_chain(dhan, cfg, expiry):
             f"API rejection/outage. Provider response: {r}"
         )
     data = r.get("data") or {}
+    # Some SDK/transport versions wrap the API envelope inside data:
+    # {"status":"success","data":{"status":"success","data":{"last_price":...,"oc":...}}}
+    # Unwrap only recognized envelope layers; the actual chain is expected to contain "oc".
+    for _ in range(3):
+        if not isinstance(data, dict) or "oc" in data:
+            break
+        nested = data.get("data")
+        if isinstance(nested, dict):
+            data = nested
+        else:
+            break
     if not isinstance(data, dict):
         raise RuntimeError(f"Dhan option-chain data has unexpected type: {type(data).__name__}.")
     oc = data.get("oc") or {}
