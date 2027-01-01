@@ -258,6 +258,81 @@ def analyse_chain(df, spot, spot_candles):
         "oi_reference_available": oi_reference_available, "bull_checks": bull, "bear_checks": bear
     }
 
+
+def calculate_intraday_levels(candles, reference_price, chain=None):
+    """Calculate nearby reference levels from confirmed, completed 5-minute swings."""
+    empty = {"buy_above": None, "buy_sl": None, "buy_target": None,
+             "sell_below": None, "sell_sl": None, "sell_target": None,
+             "atr": None, "volume_ratio": None, "reason": "Insufficient completed candles."}
+    if candles is None or candles.empty or reference_price is None:
+        return empty
+    d = candles.copy().sort_index()
+    d = d[~d.index.duplicated(keep="last")]
+    d = d[d.index.date == d.index[-1].date()]
+    bars_all, _ = resample_candles(d)
+    if bars_all.empty:
+        return empty
+    tz = bars_all.index.tz
+    now = pd.Timestamp.now(tz=tz) if tz is not None else pd.Timestamp.now()
+    bars = bars_all.loc[(bars_all.index + pd.Timedelta(minutes=5)) <= now].tail(48).copy()
+    if len(bars) < 12:
+        empty["reason"] = f"Need 12 completed 5-minute candles; have {len(bars)}."
+        return empty
+    pc = bars["close"].shift(1)
+    tr = pd.concat([bars["high"]-bars["low"], (bars["high"]-pc).abs(),
+                    (bars["low"]-pc).abs()], axis=1).max(axis=1)
+    atr_value = tr.rolling(14, min_periods=10).mean().iloc[-1]
+    if pd.isna(atr_value) or atr_value <= 0:
+        empty["reason"] = "ATR is not ready."
+        return empty
+    atr = float(atr_value)
+    price = float(reference_price)
+    max_gap = min(1.5 * atr, price * 0.0035)
+    highs, lows = bars["high"].to_numpy(), bars["low"].to_numpy()
+    swing_highs, swing_lows = [], []
+    for i in range(2, len(bars)-2):
+        if highs[i] >= max(highs[i-2:i]) and highs[i] > max(highs[i+1:i+3]):
+            swing_highs.append(float(highs[i]))
+        if lows[i] <= min(lows[i-2:i]) and lows[i] < min(lows[i+1:i+3]):
+            swing_lows.append(float(lows[i]))
+    upper = [v for v in swing_highs if price < v <= price + max_gap]
+    lower = [v for v in swing_lows if price - max_gap <= v < price]
+    if not upper:
+        v = float(bars["high"].tail(6).max())
+        if price < v <= price + max_gap: upper = [v]
+    if not lower:
+        v = float(bars["low"].tail(6).min())
+        if price - max_gap <= v < price: lower = [v]
+    result = dict(empty)
+    result["atr"] = atr
+    baseline = float(bars["volume"].iloc[-21:-1].mean()) if len(bars) >= 21 else None
+    result["volume_ratio"] = float(bars["volume"].iloc[-1] / baseline) if baseline and baseline > 0 else None
+    if upper:
+        trigger = min(upper) + max(0.05 * atr, 0.5)
+        stop = max(float(bars["low"].tail(5).min()), trigger - 0.75 * atr)
+        risk = trigger - stop
+        if risk > 0:
+            result.update({"buy_above": trigger, "buy_sl": stop,
+                           "buy_target": trigger + min(1.5 * risk, 1.25 * atr)})
+    if lower:
+        trigger = max(lower) - max(0.05 * atr, 0.5)
+        stop = min(float(bars["high"].tail(5).max()), trigger + 0.75 * atr)
+        risk = stop - trigger
+        if risk > 0:
+            result.update({"sell_below": trigger, "sell_sl": stop,
+                           "sell_target": trigger - min(1.5 * risk, 1.25 * atr)})
+    result["reason"] = "Levels use completed 5-minute swings and a nearby intraday distance cap."
+    if chain is not None and not chain.empty:
+        x = chain.copy()
+        for c in ["CE OI", "PE OI"]:
+            if c in x: x[c] = pd.to_numeric(x[c], errors="coerce").fillna(0)
+        if "CE OI" in x and x["CE OI"].max() > 0:
+            result["ce_oi_wall"] = float(x.loc[x["CE OI"].idxmax(), "Strike"])
+        if "PE OI" in x and x["PE OI"].max() > 0:
+            result["pe_oi_wall"] = float(x.loc[x["PE OI"].idxmax(), "Strike"])
+    return result
+
+
 def select_option_contract(chain, signal, spot):
     """Select a liquid near-ATM option; premium levels are indicative, not execution instructions."""
     if not isinstance(signal, str) or not (signal.startswith("BUY CE") or signal.startswith("BUY PE")):
