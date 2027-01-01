@@ -30,9 +30,9 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
         avg_vol = float(five.iloc[i-20:i]["volume"].mean())
         vol_ratio = float(bar["volume"] / avg_vol) if avg_vol > 0 else 0.0
         long_filter = (ref["open"] > ref["ema9"] and ref["close"] > ref["ema9"] and
-                       ref["open"] > ref["vwap"] and ref["close"] > ref["vwap"])
+                       ref["open"] > ref["vwap_open"] and ref["close"] > ref["vwap_close"])
         short_filter = (ref["open"] < ref["ema9"] and ref["close"] < ref["ema9"] and
-                        ref["open"] < ref["vwap"] and ref["close"] < ref["vwap"])
+                        ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"])
         side = None
         if vol_ratio >= volume_multiple and long_filter and close > ref["high"] and prev_close <= ref["high"]:
             side = "BUY"
