@@ -13,22 +13,6 @@ from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, s
 
 IST = ZoneInfo("Asia/Kolkata")
 
-@st.cache_data(ttl=300, show_spinner=False)
-def get_nifty_previous_session():
-    """Yahoo Finance previous completed daily candle; not a live pre-open quote."""
-    import yfinance as yf
-    hist = yf.Ticker("^NSEI").history(period="10d", interval="1d", auto_adjust=False)
-    if hist is None or hist.empty:
-        raise RuntimeError("Yahoo Finance returned no NIFTY history.")
-    hist = hist.dropna(subset=["Open", "High", "Low", "Close"])
-    if hist.empty:
-        raise RuntimeError("Yahoo Finance NIFTY history is incomplete.")
-    row = hist.iloc[-1]
-    previous = hist.iloc[-2] if len(hist) > 1 else None
-    change = ((float(row["Close"]) / float(previous["Close"])) - 1) * 100 if previous is not None and float(previous["Close"]) else None
-    return {"date": str(hist.index[-1].date()), "open": float(row["Open"]),
-            "high": float(row["High"]), "low": float(row["Low"]),
-            "close": float(row["Close"]), "change_pct": change}
 
 st.set_page_config(page_title="NIFTY 50 | Market Intelligence 360", page_icon="📈", layout="wide")
 st.markdown("""
@@ -66,22 +50,12 @@ with st.sidebar:
     test_sound = st.button("🔔 Test sound")
     st.divider()
     st.caption("Signal-only research dashboard. No orders are placed.")
-    st.caption("Dhan supplies market data; Yahoo Finance supplies previous-session context.")
+    st.caption("All market data is sourced from Dhan. No Yahoo Finance dependency.")
 
 if test_sound:
     components.html("""<script>try{const C=window.parent;const x=new(C.AudioContext||C.webkitAudioContext)();const o=x.createOscillator(),g=x.createGain();o.connect(g);g.connect(x.destination);o.frequency.value=880;g.gain.value=.08;o.start();o.stop(x.currentTime+.3)}catch(e){}</script>""", height=0)
 
 st_autorefresh(interval=refresh*1000, key="nifty360_refresh")
-try:
-    pm = get_nifty_previous_session()
-    p1,p2,p3,p4 = st.columns(4)
-    p1.metric("PREVIOUS SESSION CLOSE", f'{pm["close"]:,.2f}', f'{pm["change_pct"]:+.2f}%' if pm["change_pct"] is not None else None)
-    p2.metric("PREVIOUS SESSION HIGH", f'{pm["high"]:,.2f}')
-    p3.metric("PREVIOUS SESSION LOW", f'{pm["low"]:,.2f}')
-    p4.metric("PREVIOUS SESSION OPEN", f'{pm["open"]:,.2f}')
-    st.caption(f'Yahoo Finance · Previous completed session: {pm["date"]} · Not a live pre-market quote')
-except Exception as e:
-    st.warning(f"Yahoo Finance previous-session context unavailable: {e}")
 
 try:
     dhan = connect()
@@ -133,7 +107,24 @@ def refresh_nifty():
         progress.progress(.78, text="Futures lookup complete")
         analysis = analyse_chain(chain, spot_value, spot_df)
         analysis["option_contract"] = select_option_contract(chain, analysis["signal"], spot_value)
-        analysis.update({"expiry":expiry, "chain":chain, "spot_df":spot_df,
+        # Derive previous-session OHLC from Dhan intraday candles.
+        session_context = None
+        if not spot_df.empty:
+            daily = spot_df.groupby(spot_df.index.date).agg(
+                open=("open", "first"), high=("high", "max"),
+                low=("low", "min"), close=("close", "last")
+            ).sort_index()
+            if len(daily) >= 2:
+                prev = daily.iloc[-2]
+                prior_close = float(daily.iloc[-3]["close"]) if len(daily) >= 3 else None
+                day_change = ((float(prev["close"]) / prior_close) - 1) * 100 if prior_close else None
+                session_context = {
+                    "date": str(daily.index[-2]), "open": float(prev["open"]),
+                    "high": float(prev["high"]), "low": float(prev["low"]),
+                    "close": float(prev["close"]), "change_pct": day_change
+                }
+        analysis.update({"session_context": session_context,
+                         "expiry":expiry, "chain":chain, "spot_df":spot_df,
                          "future_df":future_df,
                          "futures_price":float(future_df["close"].iloc[-1]) if not future_df.empty else None,
                          "futures_symbol":future_row["symbol"] if future_row else None,
@@ -165,7 +156,18 @@ if a is None:
     st.info("Waiting for a successful NIFTY data refresh. Check the expanded error panel above if it fails.")
     st.stop()
 
-st.caption(f'Last successful update: {a["updated"]} · Option expiry: {a["expiry"]} · Data freshness depends on Dhan API delivery')
+pm = a.get("session_context")
+if pm:
+    p1,p2,p3,p4 = st.columns(4)
+    p1.metric("PREVIOUS SESSION CLOSE", f'{pm["close"]:,.2f}', f'{pm["change_pct"]:+.2f}%' if pm["change_pct"] is not None else None)
+    p2.metric("PREVIOUS SESSION HIGH", f'{pm["high"]:,.2f}')
+    p3.metric("PREVIOUS SESSION LOW", f'{pm["low"]:,.2f}')
+    p4.metric("PREVIOUS SESSION OPEN", f'{pm["open"]:,.2f}')
+    st.caption(f'Dhan intraday candles · Previous session: {pm["date"]}')
+else:
+    st.info("Previous-session OHLC appears when Dhan returns at least two sessions of spot candles.")
+
+st.caption(f'Last successful update: {a["updated"]} · Option expiry: {a["expiry"]} · Data source: Dhan')
 spot = a.get("spot")
 future = a.get("futures_price")
 basis = future-spot if future is not None and spot is not None else None
@@ -335,7 +337,7 @@ with tab_method:
     """)
     st.warning("A six-filter score is a confluence score, not a measured probability of profit. OI and volume snapshots can be delayed or incomplete. Signals are not backtested guarantees.")
     st.markdown("**Data limitations**")
-    st.write("- Yahoo Finance is used only for previous-session NIFTY context; it is not treated as a live pre-open feed.")
+    st.write("- Previous-session OHLC context is calculated from Dhan intraday candles; no Yahoo Finance data is used.")
     st.write("- Dhan option-chain fields and futures availability depend on your API entitlement and current response schema.")
     st.write("- The app does not maintain historical intraday option OI snapshots; previous-OI differences must not be described as live OI build-up.")
     st.write("- No orders are placed. Verify live quotes and risk independently before any trade.")
