@@ -151,7 +151,7 @@ if (analysis_due or manual_refresh) and (
         st.session_state.option_analysis_error = f"{type(exc).__name__}: {exc}"
         st.session_state.option_analysis_at = time.time()
 
-def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None):
+def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None, oi_wall=None):
     """Select one independently liquid OTM option leg; never return a partial strategy."""
     required = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask", f"{side} Vol", f"{side} OI"]
     if chain is None or any(col not in chain.columns for col in required) or spot is None:
@@ -169,10 +169,14 @@ def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None):
     z = z[z["spread_pct"] <= 0.03]
     if side == "PE":
         z = z[z["Strike"] < float(spot)]
+        if role == "short" and oi_wall is not None:
+            z = z[z["Strike"] < float(oi_wall)]
         if role == "hedge" and beyond_strike is not None:
             z = z[z["Strike"] < float(beyond_strike)]
     else:
         z = z[z["Strike"] > float(spot)]
+        if role == "short" and oi_wall is not None:
+            z = z[z["Strike"] > float(oi_wall)]
         if role == "hedge" and beyond_strike is not None:
             z = z[z["Strike"] > float(beyond_strike)]
     if z.empty:
@@ -189,8 +193,10 @@ def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None):
         z = z.sort_values(["_distance", "spread_pct", f"{side} Vol", f"{side} OI"],
                           ascending=[True, True, False, False])
     else:
-        z = z.sort_values(["spread_pct", f"{side} Vol", f"{side} OI"],
-                          ascending=[True, False, False])
+        # For short legs, favour participation (volume/OI) after enforcing the OI-wall
+        # boundary and tight-spread checks; do not simply pick the nearest ATM strike.
+        z = z.sort_values([f"{side} Vol", f"{side} OI", "spread_pct"],
+                          ascending=[False, False, True])
     row = z.iloc[0]
     return {"side": side, "role": role, "strike": float(row["Strike"]),
             "ltp": float(row[f"{side} LTP"]), "bid": float(row[f"{side} Bid"]),
@@ -251,8 +257,12 @@ if opt:
         sell_legs = [liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")]
     elif neutral:
         # Build all four independently liquid legs; suppress the setup if any leg fails.
-        short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")
-        short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short")
+        # Place short calls beyond the largest CE OI wall (resistance) and
+        # short puts beyond the largest PE OI wall (support), not near ATM.
+        short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short",
+                                     oi_wall=resistance_now)
+        short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short",
+                                     oi_wall=support_now)
         hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge",
                                      beyond_strike=short_ce["strike"]) if short_ce else None
         hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge",
@@ -273,7 +283,7 @@ if opt:
                 action = "BUY protective" if leg["role"] == "hedge" else "SELL"
                 indicative = leg["ask"] if leg["role"] == "hedge" else leg["bid"]
                 st.write(f'{action} {leg["side"]} {leg["strike"]:,.0f} · Indicative {("ask" if leg["role"] == "hedge" else "bid")} ₹{indicative:.2f} · LTP ₹{leg["ltp"]:.2f} · Bid ₹{leg["bid"]:.2f} / Ask ₹{leg["ask"]:.2f} · Spread {leg["spread_pct"]:.2f}% · Volume {leg["volume"]:,} · OI {leg["oi"]:,}')
-            st.caption("All four legs independently pass live bid/ask, positive volume and OI, and a maximum 3% bid-ask spread. Short legs prefer 0.10–0.30 absolute delta when supplied. Protective legs are farther OTM than their matching short legs. Recheck all four quotes and available quantities immediately before submitting the broker basket; fills are not guaranteed.")
+            st.caption("Short CE is selected beyond the highest-CE-OI resistance wall and short PE beyond the highest-PE-OI support wall, avoiding near-ATM shorts. Among eligible strikes, selection prioritises traded volume and OI, then tighter spread; short legs prefer 0.10–0.30 absolute delta when supplied. Each protective leg is farther OTM and must independently pass the liquidity checks. OI walls are positioning references, not guaranteed support/resistance. Recheck live quotes and quantities before submitting; fills are not guaranteed.")
             st.warning("This is a four-leg candidate, not a broker execution guarantee. If any leg is missing or only partly filled, check actual filled quantities and manage the resulting exposure before placing anything else.")
         else:
             st.warning("No complete four-leg Iron Condor passes the liquidity filter. At least one short or protective leg is unavailable; do not place a partial basket.")
