@@ -59,7 +59,11 @@ if "opt_results" not in st.session_state: st.session_state.opt_results={}
 
 if st.button("↻ Refresh all indices now",type="primary") or time.time()-st.session_state.get("opt_last_refresh",0)>=refresh:
     errors=[]
+    progress=st.progress(0, text="Starting market-data refresh…")
+    status=st.status("Refreshing selected indices", expanded=True)
     for ix,symbol in enumerate(selected):
+        status.write(f"Loading {symbol} ({ix+1}/{len(selected)})…")
+        progress.progress(ix/len(selected), text=f"Fetching {symbol}…")
         cfg=INDEXES[symbol]
         try:
             if symbol not in st.session_state.opt_expiries:
@@ -98,8 +102,15 @@ if st.button("↻ Refresh all indices now",type="primary") or time.time()-st.ses
         except Exception as e:
             errors.append(f"{symbol}: {e}")
         time.sleep(3.1)
+        progress.progress((ix+1)/len(selected), text=f"Processed {symbol} ({ix+1}/{len(selected)})")
     st.session_state.opt_errors=errors
     st.session_state.opt_last_refresh=time.time()
+    if errors:
+        status.update(label="Refresh finished with data errors", state="error", expanded=True)
+        for err in errors: status.write(err)
+    else:
+        status.update(label="All selected indices refreshed", state="complete", expanded=False)
+    progress.empty()
 
 st.caption(f"Last dashboard refresh: {datetime.fromtimestamp(st.session_state.get('opt_last_refresh',time.time())).strftime('%d-%b-%Y %H:%M:%S')} · Browser sound requires interaction and permission.")
 for symbol in selected:
