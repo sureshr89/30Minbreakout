@@ -1,4 +1,5 @@
 import time
+import traceback
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import streamlit as st
@@ -151,7 +152,10 @@ if st.button("↻ Refresh all indices now",type="primary") or time.time()-st.ses
             elif sig=="WAIT":
                 st.session_state.opt_last_signal[symbol]="WAIT"
         except Exception as e:
-            errors.append(f"{symbol}: {e}")
+            detail = f"{symbol}: {type(e).__name__}: {repr(e)}"
+            errors.append(detail)
+            status.write(f"ERROR — {detail}")
+            status.write(traceback.format_exc(limit=5))
         time.sleep(3.1)
         progress.progress((ix+1)/len(selected), text=f"Processed {symbol} ({ix+1}/{len(selected)})")
     st.session_state.opt_errors=errors
