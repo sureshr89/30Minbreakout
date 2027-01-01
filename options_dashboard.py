@@ -44,58 +44,79 @@ def get_chain(dhan, cfg, expiry):
     return df, (float(spot) if spot is not None else None)
 
 def analyse_chain(df, spot, spot_candles):
-    x = df.copy()
-    x["CE OI Change"] = x["CE OI"].fillna(0) - x["CE Prev OI"].fillna(0)
-    x["PE OI Change"] = x["PE OI"].fillna(0) - x["PE Prev OI"].fillna(0)
-    total_ce, total_pe = x["CE OI"].fillna(0).sum(), x["PE OI"].fillna(0).sum()
-    pcr = total_pe / total_ce if total_ce else 0
-    resistance = float(x.loc[x["CE OI"].fillna(0).idxmax(), "Strike"])
-    support = float(x.loc[x["PE OI"].fillna(0).idxmax(), "Strike"])
-    if spot is None:
-        spot = float(spot_candles["close"].iloc[-1]) if spot_candles is not None and not spot_candles.empty else None
-    vwap = None
-    if spot_candles is not None and not spot_candles.empty:
-        d = spot_candles.copy()
-        d = d[d.index.date == d.index[-1].date()]
-        vol = d["volume"].clip(lower=0)
-        vwap = float((((d["high"]+d["low"]+d["close"])/3)*vol).sum()/vol.sum()) if vol.sum() else None
-    near = x.iloc[(x["Strike"]-spot).abs().argsort()[:7]] if spot is not None else x
-    ce_change = near["CE OI Change"].fillna(0).sum()
-    pe_change = near["PE OI Change"].fillna(0).sum()
-    price_up = bool(len(spot_candles)>1 and spot_candles["close"].iloc[-1] > spot_candles["close"].iloc[-2]) if spot_candles is not None else False
-    price_down = bool(len(spot_candles)>1 and spot_candles["close"].iloc[-1] < spot_candles["close"].iloc[-2]) if spot_candles is not None else False
-    if price_up and pe_change > ce_change:
-        oi_read = "Price rising with stronger nearby PE OI addition: bullish positioning / possible put writing."
-    elif price_down and ce_change > pe_change:
-        oi_read = "Price falling with stronger nearby CE OI addition: bearish positioning / possible call writing."
-    elif price_up and ce_change < 0:
-        oi_read = "Price rising while nearby CE OI falls: possible short covering."
-    elif price_down and pe_change < 0:
-        oi_read = "Price falling while nearby PE OI falls: possible long unwinding."
+    """Conservative signal filter. All price levels refer to the underlying index, not option premium."""
+    x=df.copy()
+    for col in ["CE OI","PE OI","CE Prev OI","PE Prev OI","CE Vol","PE Vol"]:
+        if col not in x: x[col]=0
+        x[col]=pd.to_numeric(x[col],errors="coerce").fillna(0)
+    x["CE OI Change"]=x["CE OI"]-x["CE Prev OI"]
+    x["PE OI Change"]=x["PE OI"]-x["PE Prev OI"]
+    total_ce,total_pe=float(x["CE OI"].sum()),float(x["PE OI"].sum())
+    pcr=total_pe/total_ce if total_ce>0 else None
+    if spot is None and spot_candles is not None and not spot_candles.empty:
+        spot=float(spot_candles["close"].iloc[-1])
+    if spot is None or spot_candles is None or spot_candles.empty:
+        raise RuntimeError("No usable spot price/candles; signal suppressed.")
+    support=float(x.loc[x["PE OI"].idxmax(),"Strike"]) if total_pe else None
+    resistance=float(x.loc[x["CE OI"].idxmax(),"Strike"]) if total_ce else None
+    near=x.iloc[(x["Strike"]-spot).abs().argsort()[:7]]
+    ce_change=float(near["CE OI Change"].sum()); pe_change=float(near["PE OI Change"].sum())
+    ce_vol=float(near["CE Vol"].sum()); pe_vol=float(near["PE Vol"].sum())
+    d=spot_candles.copy().sort_index()
+    d=d[~d.index.duplicated(keep="last")]
+    d=d[d.index.date==d.index[-1].date()]
+    close=float(d["close"].iloc[-1])
+    vol=d["volume"].clip(lower=0)
+    vwap=float((((d["high"]+d["low"]+d["close"])/3)*vol).sum()/vol.sum()) if vol.sum()>0 else None
+    bars=d.resample("5min").agg({"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna(subset=["open","high","low","close"])
+    ema_fast=float(bars["close"].ewm(span=9,adjust=False).mean().iloc[-1]) if len(bars)>=9 else None
+    ema_slow=float(bars["close"].ewm(span=21,adjust=False).mean().iloc[-1]) if len(bars)>=21 else None
+    prev=bars.iloc[:-1].tail(3) if len(bars)>=4 else bars.iloc[0:0]
+    recent_high=float(prev["high"].max()) if len(prev)==3 else None
+    recent_low=float(prev["low"].min()) if len(prev)==3 else None
+    atr=None
+    if len(bars)>=15:
+        pc=bars["close"].shift(1)
+        tr=pd.concat([bars["high"]-bars["low"],(bars["high"]-pc).abs(),(bars["low"]-pc).abs()],axis=1).max(axis=1)
+        atr=float(tr.rolling(14).mean().iloc[-1])
+    price_up=len(d)>=2 and close>float(d["close"].iloc[-2])
+    price_down=len(d)>=2 and close<float(d["close"].iloc[-2])
+    bull_oi=pe_change>0 and pe_change>ce_change
+    bear_oi=ce_change>0 and ce_change>pe_change
+    oi_read=("Price rising with stronger nearby PE OI addition (possible put writing)." if price_up and bull_oi else
+             "Price falling with stronger nearby CE OI addition (possible call writing)." if price_down and bear_oi else
+             "Mixed price/OI. OI change is versus previous-day OI, not live intraday build-up.")
+    bull={"above VWAP":vwap is not None and close>vwap,
+          "5m EMA trend up":ema_fast is not None and ema_slow is not None and ema_fast>ema_slow,
+          "range breakout":recent_high is not None and close>recent_high,
+          "PCR > 1.05":pcr is not None and pcr>1.05,
+          "PE OI addition":bull_oi,"PE volume stronger":pe_vol>ce_vol}
+    bear={"below VWAP":vwap is not None and close<vwap,
+          "5m EMA trend down":ema_fast is not None and ema_slow is not None and ema_fast<ema_slow,
+          "range breakdown":recent_low is not None and close<recent_low,
+          "PCR < 0.95":pcr is not None and pcr<0.95,
+          "CE OI addition":bear_oi,"CE volume stronger":ce_vol>pe_vol}
+    bs=sum(bool(v) for v in bull.values()); rs=sum(bool(v) for v in bear.values())
+    long_ok=bs>=5 and bull["5m EMA trend up"] and bull["range breakout"]
+    short_ok=rs>=5 and bear["5m EMA trend down"] and bear["range breakdown"]
+    entry=stop=t1=t2=None
+    if long_ok and not short_ok and atr and atr>0:
+        signal="BUY CE — trigger confirmation"
+        why="Bullish filters: "+", ".join(k for k,v in bull.items() if v)
+        entry=max(recent_high,close); stop=entry-atr; t1=entry+atr; t2=entry+2*atr
+    elif short_ok and not long_ok and atr and atr>0:
+        signal="BUY PE — trigger confirmation"
+        why="Bearish filters: "+", ".join(k for k,v in bear.items() if v)
+        entry=min(recent_low,close); stop=entry+atr; t1=entry-atr; t2=entry-2*atr
     else:
-        oi_read = "Mixed OI and price signals; wait for confirmation."
-    bullish = spot is not None and vwap is not None and spot > vwap and pcr > 1 and pe_change > ce_change
-    bearish = spot is not None and vwap is not None and spot < vwap and pcr < 1 and ce_change > pe_change
-    entry = stop = target = None
-    if bullish:
-        signal, why = "BUY CE (confirmation needed)", "Spot above intraday VWAP, PCR above 1 and nearby PE OI addition stronger than CE."
-        bars = spot_candles.resample("5min").agg({"high":"max","low":"min","close":"last"}).dropna() if spot_candles is not None else pd.DataFrame()
-        if len(bars):
-            entry = float(bars["high"].iloc[-1])
-            stop = min(float(vwap), support) if min(float(vwap), support) < entry else float(bars["low"].iloc[-1])
-            if stop < entry: target = entry + 2*(entry-stop)
-    elif bearish:
-        signal, why = "BUY PE (confirmation needed)", "Spot below intraday VWAP, PCR below 1 and nearby CE OI addition stronger than PE."
-        bars = spot_candles.resample("5min").agg({"high":"max","low":"min","close":"last"}).dropna() if spot_candles is not None else pd.DataFrame()
-        if len(bars):
-            entry = float(bars["low"].iloc[-1])
-            stop = max(float(vwap), resistance) if max(float(vwap), resistance) > entry else float(bars["high"].iloc[-1])
-            if stop > entry: target = entry - 2*(stop-entry)
-    else:
-        signal, why = "WAIT", "Price, VWAP, PCR and nearby OI are not aligned."
+        signal="WAIT"
+        why=f"No high-confluence setup (bull {bs}/6, bear {rs}/6). Wait for trend, breakout and option-chain confirmation."
+    trend="BULLISH" if ema_fast is not None and ema_slow is not None and ema_fast>ema_slow else "BEARISH" if ema_fast is not None and ema_slow is not None and ema_fast<ema_slow else "SIDEWAYS / INSUFFICIENT DATA"
     return {"spot":spot,"vwap":vwap,"pcr":pcr,"support":support,"resistance":resistance,
             "ce_oi":total_ce,"pe_oi":total_pe,"near_ce_change":ce_change,"near_pe_change":pe_change,
-            "oi_read":oi_read,"signal":signal,"why":why,"entry_level":entry,"stop_level":stop,"target_level":target}
+            "near_ce_vol":ce_vol,"near_pe_vol":pe_vol,"oi_read":oi_read,"signal":signal,"why":why,
+            "entry_level":entry,"stop_level":stop,"target1_level":t1,"target2_level":t2,
+            "bull_score":bs,"bear_score":rs,"trend":trend,"recent_high":recent_high,"recent_low":recent_low,"atr":atr}
 
 def resolve_near_future(symbol, exchange):
     try:
