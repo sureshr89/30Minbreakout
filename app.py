@@ -229,17 +229,6 @@ if a is None:
     st.info("Waiting for a successful NIFTY data refresh. Check the expanded error panel above if it fails.")
     st.stop()
 
-pm = a.get("session_context")
-if pm:
-    p1,p2,p3,p4 = st.columns(4)
-    p1.metric("PREVIOUS SESSION CLOSE", f'{pm["close"]:,.2f}', f'{pm["change_pct"]:+.2f}%' if pm["change_pct"] is not None else None)
-    p2.metric("PREVIOUS SESSION HIGH", f'{pm["high"]:,.2f}')
-    p3.metric("PREVIOUS SESSION LOW", f'{pm["low"]:,.2f}')
-    p4.metric("PREVIOUS SESSION OPEN", f'{pm["open"]:,.2f}')
-    st.caption(f'Dhan intraday candles · Previous session: {pm["date"]}')
-else:
-    st.info("Previous-session OHLC appears when Dhan returns at least two sessions of spot candles.")
-
 st.caption(f'Last successful update: {a["updated"]} · Option expiry: {a["expiry"]} · Data source: Dhan')
 spot = a.get("spot")
 future = a.get("futures_price")
@@ -258,7 +247,16 @@ elif s5 == "Falling" and s15 == "15m falling structure" and alignment == "Aligne
 else:
     market_direction = "NEUTRAL"
 st.markdown("### NIFTY MARKET DIRECTION")
-st.subheader(market_direction)
+with st.container(border=True):
+    st.subheader(market_direction)
+    if market_direction == "BULLISH":
+        suggestion = "Bullish bias: wait for BUY ABOVE confirmation. Avoid chasing before a completed 5-minute close."
+    elif market_direction == "BEARISH":
+        suggestion = "Bearish bias: wait for SELL BELOW confirmation. Avoid chasing before a completed 5-minute close."
+    else:
+        suggestion = "Neutral market: no clear directional edge. Wait for structure and spot/futures confirmation."
+    st.markdown("**Market suggestion**")
+    st.write(suggestion)
 st.markdown("### NIFTY intraday reference levels")
 st.caption("5-minute swings set the levels. 15-minute structure, spot/futures alignment, volume, futures OI, options OI and PDH/PDL/open/high/low are confirmation or warning checks. A trigger is confirmed only after a completed 5-minute candle closes beyond it. Choose CE or PE yourself.")
 def show_level_set(title, levels):
@@ -303,103 +301,104 @@ with st.expander("Nearest NIFTY futures levels and OI", expanded=False):
     f_change.metric("Latest candle OI change", f'{a["futures_oi_change"]:+,.0f}' if a.get("futures_oi_change") is not None else "Not available")
 st.caption("Nearby CE/PE OI concentrations are confirmation/context only; they do not create entry or target levels. Previous-session option OI change is not treated as live intraday buildup. Futures OI candle changes are used when Dhan supplies them. No option contract is selected and no orders are placed.")
 
-m = st.columns(4)
-m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
-m[1].metric("NEAR FUTURES", f"{future:,.2f}" if future is not None else "Unavailable")
-m[2].metric("FUTURES BASIS", f"{basis:+,.2f}" if basis is not None else "—", f"{basis_pct:+.3f}%" if basis_pct is not None else None)
-m[3].metric("PCR · TOTAL OI", f'{a["pcr"]:.2f}' if a.get("pcr") is not None else "—")
-
-tab_overview, tab_price, tab_options, tab_futures, tab_method = st.tabs(["◈ Overview", "⌁ Price & volume", "◎ Option chain & OI", "⇄ Futures", "ⓘ Method & data quality"])
-
-with tab_overview:
-    st.subheader("Market structure")
-    c1,c2,c3,c4 = st.columns(4)
-    c1.metric("Spot VWAP", f'{a["vwap"]:,.2f}' if a.get("vwap") is not None else "Unavailable")
-    c2.metric("5-min ATR", f'{a["atr"]:,.2f}' if a.get("atr") is not None else "—")
-    c3.metric("Near-ATM CE OI change", f'{a["near_ce_change"]:+,.0f}')
-    c4.metric("Near-ATM PE OI change", f'{a["near_pe_change"]:+,.0f}')
-    q1, q2, q3 = st.columns(3)
-    q1.metric("Completed 5-min bars", f'{a.get("completed_5m_bars", 0)}/25')
-    q2.metric("Latest volume / 20-bar avg", f'{a["volume_ratio"]:.2f}x' if a.get("volume_ratio") is not None else "Not ready")
-    q3.metric("Spot candle freshness", f'{a["last_candle_age_seconds"]:.0f}s' if a.get("last_candle_age_seconds") is not None else "Unknown")
-    st.markdown("**Price + open-interest interpretation**")
-    st.info(a["oi_read"])
-    st.caption("The entry, structural stop-loss and next realistic support/resistance target are displayed above. No fixed risk-reward multiple is imposed.")
-    st.caption("The dashboard does not choose an option contract. Use the reference levels above and make your own CE/PE choice.")
-
-with tab_price:
-    st.subheader("NIFTY spot price action")
-    sdf=a["spot_df"].copy()
-    if not sdf.empty:
-        day=sdf[sdf.index.date==sdf.index[-1].date()].copy()
-        if not day.empty:
-            st.line_chart(day[["close"]], height=300, use_container_width=True)
-            st.markdown("**Spot candle data**")
-            st.dataframe(day.tail(40), use_container_width=True)
+with st.expander("More market data, charts and analysis", expanded=False):
+    m = st.columns(4)
+    m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
+    m[1].metric("NEAR FUTURES", f"{future:,.2f}" if future is not None else "Unavailable")
+    m[2].metric("FUTURES BASIS", f"{basis:+,.2f}" if basis is not None else "—", f"{basis_pct:+.3f}%" if basis_pct is not None else None)
+    m[3].metric("PCR · TOTAL OI", f'{a["pcr"]:.2f}' if a.get("pcr") is not None else "—")
+    
+    tab_overview, tab_price, tab_options, tab_futures, tab_method = st.tabs(["◈ Overview", "⌁ Price & volume", "◎ Option chain & OI", "⇄ Futures", "ⓘ Method & data quality"])
+    
+    with tab_overview:
+        st.subheader("Market structure")
+        c1,c2,c3,c4 = st.columns(4)
+        c1.metric("Spot VWAP", f'{a["vwap"]:,.2f}' if a.get("vwap") is not None else "Unavailable")
+        c2.metric("5-min ATR", f'{a["atr"]:,.2f}' if a.get("atr") is not None else "—")
+        c3.metric("Near-ATM CE OI change", f'{a["near_ce_change"]:+,.0f}')
+        c4.metric("Near-ATM PE OI change", f'{a["near_pe_change"]:+,.0f}')
+        q1, q2, q3 = st.columns(3)
+        q1.metric("Completed 5-min bars", f'{a.get("completed_5m_bars", 0)}/25')
+        q2.metric("Latest volume / 20-bar avg", f'{a["volume_ratio"]:.2f}x' if a.get("volume_ratio") is not None else "Not ready")
+        q3.metric("Spot candle freshness", f'{a["last_candle_age_seconds"]:.0f}s' if a.get("last_candle_age_seconds") is not None else "Unknown")
+        st.markdown("**Price + open-interest interpretation**")
+        st.info(a["oi_read"])
+        st.caption("The entry, structural stop-loss and next realistic support/resistance target are displayed above. No fixed risk-reward multiple is imposed.")
+        st.caption("The dashboard does not choose an option contract. Use the reference levels above and make your own CE/PE choice.")
+    
+    with tab_price:
+        st.subheader("NIFTY spot price action")
+        sdf=a["spot_df"].copy()
+        if not sdf.empty:
+            day=sdf[sdf.index.date==sdf.index[-1].date()].copy()
+            if not day.empty:
+                st.line_chart(day[["close"]], height=300, use_container_width=True)
+                st.markdown("**Spot candle data**")
+                st.dataframe(day.tail(40), use_container_width=True)
+            else:
+                st.info("No current-session spot candles returned.")
         else:
-            st.info("No current-session spot candles returned.")
-    else:
-        st.warning("Spot candles unavailable.")
-    fdf=a["future_df"].copy()
-    if not fdf.empty:
-        st.subheader("Nearest futures volume")
-        fday=fdf[fdf.index.date==fdf.index[-1].date()].copy()
-        if not fday.empty:
-            st.bar_chart(fday[["volume"]], height=220, use_container_width=True)
-            st.line_chart(fday[["close"]], height=220, use_container_width=True)
-    else:
-        st.warning("Futures volume/price chart unavailable: "+str(a.get("futures_error")))
-
-with tab_options:
-    st.subheader("Full NIFTY option chain")
-    st.caption("OI, previous OI, change in OI, traded volume, IV, bid/ask and Greeks are displayed when Dhan supplies them.")
-    chain=a["chain"].copy()
-    chain["CE OI change"]=chain["CE OI"]-chain["CE Prev OI"]
-    chain["PE OI change"]=chain["PE OI"]-chain["PE Prev OI"]
-    if spot is not None:
-        width=st.selectbox("Strike range around spot",["±500","±1000","±2000","All strikes"],index=1)
-        if width!="All strikes":
-            radius=int(width.replace("±",""))
-            chain=chain[(chain["Strike"]>=spot-radius)&(chain["Strike"]<=spot+radius)]
-    st.dataframe(chain,use_container_width=True,hide_index=True)
-    st.subheader("Open-interest profile")
-    profile=chain.set_index("Strike")[["CE OI","PE OI"]].fillna(0)
-    st.bar_chart(profile, height=360, use_container_width=True)
-    st.subheader("Change in open interest")
-    changes=chain.set_index("Strike")[["CE OI change","PE OI change"]].fillna(0)
-    st.bar_chart(changes, height=320, use_container_width=True)
-    st.caption("Dhan option-chain OI change is compared with previous OI as supplied by the API. It is not a stored tick-by-tick intraday OI history.")
-
-with tab_futures:
-    st.subheader("NIFTY futures intelligence")
-    if future is not None:
-        st.metric("Resolved contract",a.get("futures_symbol") or "Nearest available contract",f"Basis {basis:+,.2f}" if basis is not None else None)
-        fdf=a["future_df"]
+            st.warning("Spot candles unavailable.")
+        fdf=a["future_df"].copy()
         if not fdf.empty:
-            st.line_chart(fdf[["close"]],height=300,use_container_width=True)
-            st.bar_chart(fdf[["volume"]],height=220,use_container_width=True)
-            st.dataframe(fdf.tail(60),use_container_width=True)
-    else:
-        st.warning("Futures feed unavailable. "+str(a.get("futures_error")))
-    st.caption("Dhan futures candles are requested with OI enabled. OI is displayed only if the response includes open_interest; otherwise it is marked unavailable.")
-
-with tab_method:
-    st.subheader("What the engine checks")
-    st.markdown("""
-    - **Price structure:** completed 5-minute swing highs/lows determine nearby triggers; recent HH/HL or LH/LL structure helps describe direction.
-    - **Intraday distance cap:** triggers and target references must remain within 1.5 times 5-minute ATR and 0.35% of price.
-    - **Stop-loss:** placed beyond the relevant prior swing low/high (structural invalidation), not at a fixed risk-reward multiple.
-    - **Target:** uses the next opposing 5-minute swing only; if no realistic target is visible inside the intraday range, that side is withheld.
-    - **Volume:** latest completed 5-minute futures volume is compared with its prior 20-bar average. Very light participation suppresses levels; stronger participation supports them.
-    - **Futures OI:** latest completed futures OI candle change is interpreted alongside futures price change when Dhan supplies OI history.
-    - **Options OI:** nearby CE/PE concentration is displayed as resistance/support context only; it does not set triggers or targets. Dhan previous-session OI is never called live intraday buildup.
-    """)
-    st.warning("This dashboard publishes reference levels only, not BUY/SELL or CE/PE recommendations. Levels require completed 5-minute candles and are capped to a nearby intraday range.")
-    st.markdown("**Data limitations**")
-    st.write("- Previous-session OHLC context is calculated from Dhan intraday candles; no Yahoo Finance data is used.")
-    st.write("- Dhan option-chain fields and futures availability depend on your API entitlement and current response schema.")
-    st.write("- The app does not maintain historical intraday option OI snapshots; previous-OI differences must not be described as live OI build-up.")
-    st.write("- No orders are placed. Verify live quotes and risk independently before any trade.")
+            st.subheader("Nearest futures volume")
+            fday=fdf[fdf.index.date==fdf.index[-1].date()].copy()
+            if not fday.empty:
+                st.bar_chart(fday[["volume"]], height=220, use_container_width=True)
+                st.line_chart(fday[["close"]], height=220, use_container_width=True)
+        else:
+            st.warning("Futures volume/price chart unavailable: "+str(a.get("futures_error")))
+    
+    with tab_options:
+        st.subheader("Full NIFTY option chain")
+        st.caption("OI, previous OI, change in OI, traded volume, IV, bid/ask and Greeks are displayed when Dhan supplies them.")
+        chain=a["chain"].copy()
+        chain["CE OI change"]=chain["CE OI"]-chain["CE Prev OI"]
+        chain["PE OI change"]=chain["PE OI"]-chain["PE Prev OI"]
+        if spot is not None:
+            width=st.selectbox("Strike range around spot",["±500","±1000","±2000","All strikes"],index=1)
+            if width!="All strikes":
+                radius=int(width.replace("±",""))
+                chain=chain[(chain["Strike"]>=spot-radius)&(chain["Strike"]<=spot+radius)]
+        st.dataframe(chain,use_container_width=True,hide_index=True)
+        st.subheader("Open-interest profile")
+        profile=chain.set_index("Strike")[["CE OI","PE OI"]].fillna(0)
+        st.bar_chart(profile, height=360, use_container_width=True)
+        st.subheader("Change in open interest")
+        changes=chain.set_index("Strike")[["CE OI change","PE OI change"]].fillna(0)
+        st.bar_chart(changes, height=320, use_container_width=True)
+        st.caption("Dhan option-chain OI change is compared with previous OI as supplied by the API. It is not a stored tick-by-tick intraday OI history.")
+    
+    with tab_futures:
+        st.subheader("NIFTY futures intelligence")
+        if future is not None:
+            st.metric("Resolved contract",a.get("futures_symbol") or "Nearest available contract",f"Basis {basis:+,.2f}" if basis is not None else None)
+            fdf=a["future_df"]
+            if not fdf.empty:
+                st.line_chart(fdf[["close"]],height=300,use_container_width=True)
+                st.bar_chart(fdf[["volume"]],height=220,use_container_width=True)
+                st.dataframe(fdf.tail(60),use_container_width=True)
+        else:
+            st.warning("Futures feed unavailable. "+str(a.get("futures_error")))
+        st.caption("Dhan futures candles are requested with OI enabled. OI is displayed only if the response includes open_interest; otherwise it is marked unavailable.")
+    
+    with tab_method:
+        st.subheader("What the engine checks")
+        st.markdown("""
+        - **Price structure:** completed 5-minute swing highs/lows determine nearby triggers; recent HH/HL or LH/LL structure helps describe direction.
+        - **Intraday distance cap:** triggers and target references must remain within 1.5 times 5-minute ATR and 0.35% of price.
+        - **Stop-loss:** placed beyond the relevant prior swing low/high (structural invalidation), not at a fixed risk-reward multiple.
+        - **Target:** uses the next opposing 5-minute swing only; if no realistic target is visible inside the intraday range, that side is withheld.
+        - **Volume:** latest completed 5-minute futures volume is compared with its prior 20-bar average. Very light participation suppresses levels; stronger participation supports them.
+        - **Futures OI:** latest completed futures OI candle change is interpreted alongside futures price change when Dhan supplies OI history.
+        - **Options OI:** nearby CE/PE concentration is displayed as resistance/support context only; it does not set triggers or targets. Dhan previous-session OI is never called live intraday buildup.
+        """)
+        st.warning("This dashboard publishes reference levels only, not BUY/SELL or CE/PE recommendations. Levels require completed 5-minute candles and are capped to a nearby intraday range.")
+        st.markdown("**Data limitations**")
+        st.write("- Previous-session OHLC context is calculated from Dhan intraday candles; no Yahoo Finance data is used.")
+        st.write("- Dhan option-chain fields and futures availability depend on your API entitlement and current response schema.")
+        st.write("- The app does not maintain historical intraday option OI snapshots; previous-OI differences must not be described as live OI build-up.")
+        st.write("- No orders are placed. Verify live quotes and risk independently before any trade.")
 
 if st.session_state.get("nifty360_new_alert", False):
     if sound:
