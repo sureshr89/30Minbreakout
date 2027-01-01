@@ -10,6 +10,7 @@ from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect, fetch_minutes
 from stock_scanner import scan_nifty50
+from market_cards import get_index_card_data
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, calculate_intraday_levels, prepare_historical_swing_levels, resolve_near_future, select_option_contract
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -86,6 +87,61 @@ try:
 except Exception as e:
     st.error(f"Dhan connection failed: {e}")
     st.stop()
+
+# Five market overview cards: green only when price is above BOTH today's open
+# and the previous trading day's close.
+if ("market_cards_data" not in st.session_state or
+        time.time() - st.session_state.get("market_cards_at", 0) >= 60):
+    with st.spinner("Loading five index overview cards from Dhan…"):
+        try:
+            st.session_state.market_cards_data = get_index_card_data(dhan)
+            st.session_state.market_cards_error = None
+        except Exception as card_exc:
+            st.session_state.market_cards_data = {}
+            st.session_state.market_cards_error = f"{type(card_exc).__name__}: {card_exc}"
+        st.session_state.market_cards_at = time.time()
+
+st.markdown("""
+<style>
+@keyframes marketGreenBlink {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(34,197,94,.35), 0 0 12px rgba(34,197,94,.16); }
+  50% { box-shadow: 0 0 0 2px rgba(34,197,94,.95), 0 0 23px rgba(34,197,94,.55); }
+}
+.market-index-card { border:1px solid #344760; border-radius:13px; padding:13px 14px; min-height:132px; background:linear-gradient(145deg,#14243a,#101b2b); }
+.market-index-card.green { border-color:#22c55e; animation:marketGreenBlink 1.35s infinite; }
+.market-index-name { color:#aebed2; font-size:.78rem; font-weight:750; letter-spacing:.07em; }
+.market-index-price { color:#f5f8ff; font-size:1.35rem; font-weight:850; margin:7px 0 5px; }
+.market-index-state { color:#22c55e; font-size:.72rem; font-weight:800; }
+.market-index-neutral { color:#aebed2; font-size:.72rem; font-weight:700; }
+.market-index-meta { color:#9aabc2; font-size:.68rem; line-height:1.5; margin-top:7px; }
+</style>
+""", unsafe_allow_html=True)
+st.markdown("### MARKET OVERVIEW")
+card_data = st.session_state.get("market_cards_data", {})
+card_cols = st.columns(5)
+for col, label in zip(card_cols, ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]):
+    item = card_data.get(label, {})
+    with col:
+        if item.get("error"):
+            st.markdown(
+                f'<div class="market-index-card"><div class="market-index-name">{label}</div>'
+                f'<div class="market-index-neutral">DATA UNAVAILABLE</div>'
+                f'<div class="market-index-meta">{item["error"][:150]}</div></div>',
+                unsafe_allow_html=True)
+        else:
+            green = bool(item.get("green"))
+            css = "green" if green else ""
+            state = "▲ ABOVE OPEN + PREVIOUS CLOSE" if green else "NOT ABOVE BOTH REFERENCES"
+            state_class = "market-index-state" if green else "market-index-neutral"
+            st.markdown(
+                f'<div class="market-index-card {css}"><div class="market-index-name">{label}</div>'
+                f'<div class="market-index-price">{item["price"]:,.2f}</div>'
+                f'<div class="{state_class}">{state}</div>'
+                f'<div class="market-index-meta">Open: {item["today_open"]:,.2f}<br>'
+                f'Prev close: {item["previous_close"]:,.2f}</div></div>',
+                unsafe_allow_html=True)
+if st.session_state.get("market_cards_error"):
+    st.caption("Index card refresh issue: " + st.session_state.market_cards_error)
 
 if "nifty360_result" not in st.session_state:
     st.session_state.nifty360_result = None
