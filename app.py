@@ -234,7 +234,7 @@ with tab_overview:
     q3.metric("Spot candle freshness", f'{a["last_candle_age_seconds"]:.0f}s' if a.get("last_candle_age_seconds") is not None else "Unknown")
     st.markdown("**Price + open-interest interpretation**")
     st.info(a["oi_read"])
-    st.caption("The single final entry, stop-loss and 2R target are displayed above. This section explains the evidence only; it does not create alternative trade levels.")
+    st.caption("The entry, structural stop-loss and next realistic support/resistance target are displayed above. No fixed risk-reward multiple is imposed.")
     st.caption("The dashboard does not choose an option contract. Use the reference levels above and make your own CE/PE choice.")
 
 with tab_price:
