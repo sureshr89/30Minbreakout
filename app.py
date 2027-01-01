@@ -60,8 +60,9 @@ h3 { margin: 0 0 .45rem !important; }
 
 st.title("📈 NIFTY SIGNAL PRO")
 st_autorefresh(interval=60_000, key="index_cards_auto_refresh")
+manual_refresh = st.button("🔄 Refresh market analysis & get latest strategy", type="primary", use_container_width=True)
 
-if "market_cards_data" not in st.session_state or time.time() - st.session_state.get("market_cards_at", 0) >= 60:
+if manual_refresh or "market_cards_data" not in st.session_state or time.time() - st.session_state.get("market_cards_at", 0) >= 60:
     try:
         dhan = connect()
         st.session_state.market_cards_data = get_index_card_data(dhan)
@@ -113,8 +114,9 @@ now_ist = datetime.now(IST)
 market_minutes = now_ist.hour * 60 + now_ist.minute
 analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 870
 analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
-if analysis_due and (
-    st.session_state.get("option_analysis_slot") != analysis_slot
+if (analysis_due or manual_refresh) and (
+    manual_refresh
+    or st.session_state.get("option_analysis_slot") != analysis_slot
     or time.time() - st.session_state.get("option_analysis_at", 0) >= 180
 ):
     try:
@@ -145,8 +147,19 @@ if opt:
     all_bearish = len(available_cards) == 5 and all(v["price"] < v["today_open"] and v["price"] < v["previous_close"] for v in available_cards)
     bullish = sig.startswith("BUY CE") and all_bullish
     bearish = sig.startswith("BUY PE") and all_bearish
-    signal_title = "BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else ("BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else "WAIT — INDEX / OI CONFIRMATION NOT ALIGNED")
-    signal_color = "#20f078" if bullish else ("#ff6478" if bearish else "#ffd43b")
+    pcr_now = opt.get("pcr")
+    spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
+    sideways = (opt.get("trend") == "SIDEWAYS / INSUFFICIENT DATA"
+                and pcr_now is not None and 0.90 <= pcr_now <= 1.10
+                and spot_now is not None and support_now is not None and resistance_now is not None
+                and support_now < spot_now < resistance_now
+                and opt.get("data_fresh", False))
+    neutral = not all_bullish and not all_bearish and sideways and sig == "WAIT"
+    signal_title = ("BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else
+                    "BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else
+                    "NEUTRAL — IRON CONDOR CANDIDATE" if neutral else
+                    "WAIT — CONDITIONS NOT CONFIRMED")
+    signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
@@ -155,11 +168,13 @@ if opt:
         unsafe_allow_html=True)
     pcr_value = opt.get("pcr")
     pcr_text = f"{pcr_value:.2f}" if pcr_value is not None else "Unavailable"
+    if neutral:
+        st.caption("Neutral setup: range and PCR filters pass. Iron Condor is only a candidate; check expiry-specific strike liquidity, bid/ask, IV and defined max loss before any trade.")
     st.caption(f'PCR {pcr_text} · CE OI {opt.get("ce_oi",0):,.0f} · PE OI {opt.get("pe_oi",0):,.0f} · Near-ATM CE OI reference change {opt.get("near_ce_change",0):+,.0f} · PE OI reference change {opt.get("near_pe_change",0):+,.0f} · Expiry {st.session_state.get("option_analysis_expiry","—")}')
 elif st.session_state.get("option_analysis_error"):
     st.warning("Option analysis unavailable: " + st.session_state.option_analysis_error)
 else:
-    st.info("NIFTY option-selling analysis starts at 9:30 AM. The 9:30 result is preliminary; the 10:00 result is the main confirmation.")
+    st.info("NIFTY option-selling analysis starts at 9:30 AM. The 9:30 result is preliminary; the 10:00 result is the main confirmation. Use Refresh to request a fresh analysis when you return late.")
 
 with st.expander("MASTER ANALYSIS · CE & PE OPTION CHAIN", expanded=False):
     if opt:
