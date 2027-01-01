@@ -381,16 +381,7 @@ if opt:
             condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
             add_strategy("Iron Condor", condor_legs, condor_metrics,
                          "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
-            # Iron butterfly requires ATM short straddle plus protective wings. Do not
-            # fabricate it if the ATM short legs or both wings fail liquidity checks.
-            atm_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")
-            atm_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short")
-            fly_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=atm_ce["strike"]) if atm_ce else None
-            fly_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=atm_pe["strike"]) if atm_pe else None
-            fly_legs = [atm_ce, fly_ce, atm_pe, fly_pe] if all([atm_ce, fly_ce, atm_pe, fly_pe]) else []
-            fly_metrics = build_credit_strategy(fly_legs) if fly_legs else None
-            add_strategy("Iron Butterfly", fly_legs, fly_metrics,
-                         "Defined-risk premium-selling range strategy; requires liquid ATM shorts and protective wings on both sides.", "credit")
+            st.caption("Iron Butterfly and Short Strangle are not auto-recommended here: the current selector is designed for OI-wall-separated shorts and does not yet validate a true ATM short straddle or unlimited-risk naked legs.")
 
         st.markdown("### ALL STRATEGIES FOR THE CONFIRMED MARKET DIRECTION")
         st.caption(f"Direction: {direction}. Existing NIFTY signal and five-index filters are unchanged. Only strategies passing live leg checks are ranked.")
