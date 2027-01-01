@@ -76,15 +76,26 @@ def analyse_chain(df, spot, spot_candles):
         oi_read = "Mixed OI and price signals; wait for confirmation."
     bullish = spot is not None and vwap is not None and spot > vwap and pcr > 1 and pe_change > ce_change
     bearish = spot is not None and vwap is not None and spot < vwap and pcr < 1 and ce_change > pe_change
+    entry = stop = target = None
     if bullish:
         signal, why = "BUY CE (confirmation needed)", "Spot above intraday VWAP, PCR above 1 and nearby PE OI addition stronger than CE."
+        bars = spot_candles.resample("5min").agg({"high":"max","low":"min","close":"last"}).dropna() if spot_candles is not None else pd.DataFrame()
+        if len(bars):
+            entry = float(bars["high"].iloc[-1])
+            stop = min(float(vwap), support) if min(float(vwap), support) < entry else float(bars["low"].iloc[-1])
+            if stop < entry: target = entry + 2*(entry-stop)
     elif bearish:
         signal, why = "BUY PE (confirmation needed)", "Spot below intraday VWAP, PCR below 1 and nearby CE OI addition stronger than PE."
+        bars = spot_candles.resample("5min").agg({"high":"max","low":"min","close":"last"}).dropna() if spot_candles is not None else pd.DataFrame()
+        if len(bars):
+            entry = float(bars["low"].iloc[-1])
+            stop = max(float(vwap), resistance) if max(float(vwap), resistance) > entry else float(bars["high"].iloc[-1])
+            if stop > entry: target = entry - 2*(stop-entry)
     else:
         signal, why = "WAIT", "Price, VWAP, PCR and nearby OI are not aligned."
     return {"spot":spot,"vwap":vwap,"pcr":pcr,"support":support,"resistance":resistance,
             "ce_oi":total_ce,"pe_oi":total_pe,"near_ce_change":ce_change,"near_pe_change":pe_change,
-            "oi_read":oi_read,"signal":signal,"why":why}
+            "oi_read":oi_read,"signal":signal,"why":why,"entry_level":entry,"stop_level":stop,"target_level":target}
 
 def resolve_near_future(symbol, exchange):
     try:
