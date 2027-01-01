@@ -350,10 +350,11 @@ with tab_method:
     st.subheader("What the engine checks")
     st.markdown("""
     - **Trend:** 5-minute EMA 9 versus EMA 21.
-    - **Price action:** close beyond the prior three completed 5-minute bars.
-    - **VWAP:** calculated from NIFTY spot candles only when Dhan supplies usable volume.
-    - **Option positioning:** total put/call OI, PCR, highest-OI strikes and nearby OI changes.
-    - **Participation:** nearby CE versus PE traded volume.
+    - **Price action:** two consecutive completed 5-minute closes beyond the prior three-bar range; the forming candle is excluded.
+    - **Trend:** 5-minute EMA 9/21 alignment and spot VWAP alignment.
+    - **Participation:** latest completed 5-minute volume must be at least 1.25x the prior 20-bar average.
+    - **Option positioning:** PCR, highest-OI strikes and nearby CE/PE OI/volume are context filters.
+    - **OI limitation:** Dhan previous_oi is a previous-session reference, not live intraday OI buildup; the engine does not pretend otherwise.
     - **Futures context:** nearest resolved futures contract, spot-futures basis, price and volume.
     """)
     st.warning("A six-filter score is a confluence score, not a measured probability of profit. OI and volume snapshots can be delayed or incomplete. Signals are not backtested guarantees.")
@@ -363,8 +364,30 @@ with tab_method:
     st.write("- The app does not maintain historical intraday option OI snapshots; previous-OI differences must not be described as live OI build-up.")
     st.write("- No orders are placed. Verify live quotes and risk independently before any trade.")
 
-if st.session_state.get("nifty360_new_alert",False) and sound:
-    components.html("""<script>try{const C=window.parent;const x=new(C.AudioContext||C.webkitAudioContext)();const o=x.createOscillator(),g=x.createGain();o.connect(g);g.connect(x.destination);o.frequency.value=880;g.gain.value=.08;o.start();o.stop(x.currentTime+.28)}catch(e){}</script>""",height=0)
-    st.session_state.nifty360_new_alert=False
+if st.session_state.get("nifty360_new_alert", False):
+    if sound:
+        # Browser audio can be blocked until the user interacts with the page.
+        # The sidebar Test sound button primes the user's browser permission.
+        components.html("""<script>
+        try {
+          const C = window.parent;
+          const AudioCtx = C.AudioContext || C.webkitAudioContext;
+          const ctx = new AudioCtx();
+          const play = (freq, start, duration) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.0001, ctx.currentTime + start);
+            gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + start + 0.025);
+            gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + duration);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + start); osc.stop(ctx.currentTime + start + duration + 0.03);
+          };
+          ctx.resume().then(() => { play(880, 0, 0.18); play(1175, 0.23, 0.24); });
+        } catch (e) {}
+        </script>""", height=0)
+        st.toast("New NIFTY signal detected: " + str(a["signal"]), icon="🔔")
+    st.session_state.nifty360_new_alert = False
 
 st.caption("NIFTY 50 only · Signal research workspace · Not investment advice · Market data timestamps and availability are provider-dependent.")
