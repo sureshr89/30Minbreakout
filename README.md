@@ -8,9 +8,9 @@ Streamlit dashboard focused on NIFTY spot, near-month futures and the weekly opt
 - Futures 5-minute volume is used as participation context; futures OI is used only when Dhan supplies a genuine intraday OI candle series.
 - Spot/futures price alignment is shown separately.
 - Option-chain OI concentrations are context only. Dhan previous-session OI is not described as live intraday buildup.
-- A trigger requires a fresh crossing on the latest completed 5-minute candle. A stale candle feed suppresses levels.
-- Structural stops wider than 1.5 times the 5-minute ATR are rejected.
-- A realistic next 5-minute swing target is shown when available; otherwise the target remains unconfirmed.
+- A trigger requires a fresh crossing on the latest completed 5-minute candle. A stale candle feed suppresses levels. Futures alignment and 15-minute structure are context, not hard vetoes on a valid spot trigger.
+- Structural stops wider than 1.0 times the 5-minute ATR are rejected.
+- A realistic nearby next 5-minute swing target is shown when available; otherwise a provisional 2R target is used only when it remains within 2 ATR.
 - An indicative liquid CE/PE contract shortlist is shown only after a fresh spot trigger. It is filtered by quote validity, spread, volume and OI. It is not an execution instruction, and no fixed premium stop/target is asserted.
 - Expiry selection uses the current weekly expiry before expiry day and the next available weekly expiry on expiry day.
 
