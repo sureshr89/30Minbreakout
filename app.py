@@ -299,15 +299,15 @@ st.markdown("### NIFTY MARKET DIRECTION")
 with st.container(border=True):
     st.subheader(market_direction)
     if market_direction in ("BULLISH", "MILD BULLISH"):
-        suggestion = "Upward spot structure. Prefer BUY ABOVE setups; 15-minute structure is " + str(s15) + ". Wait for a completed 5-minute level break."
+        suggestion = "Upward spot structure. Prefer BUY ABOVE setups; 15m/30m/1h historical swing levels are " + str(s15) + ". Wait for a completed 5-minute level break."
     elif market_direction in ("BEARISH", "MILD BEARISH"):
-        suggestion = "Downward spot structure. Prefer SELL BELOW setups; 15-minute structure is " + str(s15) + ". Wait for a completed 5-minute level break."
+        suggestion = "Downward spot structure. Prefer SELL BELOW setups; 15m/30m/1h historical swing levels are " + str(s15) + ". Wait for a completed 5-minute level break."
     else:
-        suggestion = "No clear 5-minute or 15-minute direction. Wait for a nearby level to form."
+        suggestion = "No clear direction. Wait for price to approach a prepared historical swing level."
     st.markdown("**Market suggestion**")
     st.write(suggestion)
 st.markdown("### NIFTY intraday reference levels")
-st.caption("Spot 5-minute swings set levels. Spot 15-minute structure confirms; futures volume and OI provide separate context. TRIGGERED means the latest completed 5-minute candle crossed the level. A trigger is not an order.")
+st.caption("Fixed levels come from confirmed prior-session 15m/30m/1h swings. Today's completed 5-minute candles update status only. Futures volume/OI and option OI are confirmation context; a trigger is not an order.")
 def show_level_set(title, levels):
     st.markdown(f"**{title}**")
     if levels:
@@ -360,7 +360,7 @@ if not active_trigger:
     if not spot_buy_triggered and not spot_sell_triggered:
         st.warning("PRIMARY DECISION: WAIT — no confirmed NIFTY SPOT breakout/breakdown. Ignore any futures-only TRIGGERED status for entry.")
     else:
-        st.warning("PRIMARY DECISION: WAIT — the 5-minute level was crossed, but participation confirmation was insufficient.")
+        st.warning("PRIMARY DECISION: WAIT — the historical swing level was crossed, but futures-volume confirmation was insufficient.")
 else:
     st.success("PRIMARY DECISION: Confirmed NIFTY SPOT signal. Futures are supporting context only.")
 
@@ -397,7 +397,7 @@ if trigger_side:
 elif active_trigger:
     st.warning("Confirmed spot signal is retained, but the option chain is older than 120 seconds. Waiting for fresh quotes; do not use stale contract prices.")
 else:
-    st.info("No completed NIFTY SPOT 5-minute level break with adequate participation. The 15-minute trend and futures alignment are context, not entry vetoes.")
+    st.info("No completed NIFTY SPOT 5-minute break of a prepared historical swing level with adequate participation. Trend and futures alignment are context.")
 with st.expander("Futures context only — not the NIFTY entry signal", expanded=False):
     st.info("Use NIFTY SPOT levels and the main confirmed-signal panel for the trade decision. Futures levels below are supporting context only; a futures TRIGGERED status does not authorize a CE/PE entry.")
     show_level_set("NIFTY FUTURES (CONTEXT ONLY)", future_levels or {})
@@ -490,15 +490,15 @@ with st.expander("More market data, charts and analysis", expanded=False):
     with tab_method:
         st.subheader("What the engine checks")
         st.markdown("""
-        - **Price structure:** completed 5-minute swing highs/lows determine nearby triggers; recent HH/HL or LH/LL structure helps describe direction.
-        - **Intraday distance cap:** triggers and target references must remain within 1.5 times 5-minute ATR and 0.35% of price.
+        - **Price structure:** confirmed prior-session 15m/30m/1h swings determine fixed triggers. Today's 5-minute bars only update level status.
+        - **Level preparation:** only prior-session data is used; today's candles cannot create or move the prepared swing levels.
         - **Stop-loss:** placed beyond the relevant prior swing low/high (structural invalidation), not at a fixed risk-reward multiple.
-        - **Target:** uses the next opposing 5-minute swing only; if no realistic target is visible inside the intraday range, that side is withheld.
+        - **Target:** uses the next opposing historical swing; if no clear structural target or stop exists, that side is withheld.
         - **Volume:** latest completed 5-minute futures volume is compared with its prior 20-bar average. Very light participation suppresses levels; stronger participation supports them.
         - **Futures OI:** latest completed futures OI candle change is interpreted alongside futures price change when Dhan supplies OI history.
         - **Options OI:** nearby CE/PE concentration is displayed as resistance/support context only; it does not set triggers or targets. Dhan previous-session OI is never called live intraday buildup.
         """)
-        st.warning("This dashboard publishes reference levels and an indicative contract shortlist only. It does not place orders. Levels require completed, fresh 5-minute candles and a suitable structural stop.")
+        st.warning("This dashboard publishes reference levels and an indicative contract shortlist only. It does not place orders. Levels require completed, fresh candles and clear historical swing-based stop/target structure.")
         st.markdown("**Data limitations**")
         st.write("- Previous-session OHLC context is calculated from Dhan intraday candles; no Yahoo Finance data is used.")
         st.write("- Dhan option-chain fields and futures availability depend on your API entitlement and current response schema.")
