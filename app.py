@@ -220,7 +220,7 @@ def refresh_nifty():
                 "confirmed_at": datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST"),
                 "expires_at": now_epoch + 15 * 60,
             }
-            st.session_state.nifty360_new_alert = True
+            st.session_state.nifty360_new_alert = bool(new_triggered - old_triggered)
         else:
             st.session_state.nifty360_new_alert = False
             if active_trigger and now_epoch >= active_trigger.get("expires_at", 0):
