@@ -139,6 +139,38 @@ if (analysis_due or manual_refresh) and (
         st.session_state.option_analysis_error = f"{type(exc).__name__}: {exc}"
         st.session_state.option_analysis_at = time.time()
 
+def liquid_sell_strike(chain, side, spot):
+    """Return an OTM short option only when live quote/liquidity checks pass."""
+    required = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask", f"{side} Vol", f"{side} OI"]
+    if chain is None or any(col not in chain.columns for col in required) or spot is None:
+        return None
+    z = chain[required + ([f"{side} Delta"] if f"{side} Delta" in chain.columns else [])].copy()
+    for col in required[1:] + ([f"{side} Delta"] if f"{side} Delta" in z.columns else []):
+        z[col] = pd.to_numeric(z[col], errors="coerce")
+    z = z.dropna(subset=required)
+    z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
+          & (z[f"{side} Ask"] >= z[f"{side} Bid"])
+          & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)]
+    mid = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
+    z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / mid.replace(0, pd.NA)
+    z = z[z["spread_pct"] <= 0.03]
+    z = z[z["Strike"] < spot] if side == "PE" else z[z["Strike"] > spot]
+    if f"{side} Delta" in z.columns:
+        z["abs_delta"] = z[f"{side} Delta"].abs()
+        delta_rows = z[z["abs_delta"].between(0.10, 0.30)]
+        if not delta_rows.empty:
+            z = delta_rows
+    if z.empty:
+        return None
+    z = z.sort_values(["spread_pct", f"{side} Vol", f"{side} OI"],
+                      ascending=[True, False, False])
+    row = z.iloc[0]
+    return {"side": side, "strike": float(row["Strike"]),
+            "ltp": float(row[f"{side} LTP"]), "bid": float(row[f"{side} Bid"]),
+            "ask": float(row[f"{side} Ask"]), "volume": int(row[f"{side} Vol"]),
+            "oi": int(row[f"{side} OI"]), "spread_pct": float(row["spread_pct"] * 100)}
+
+
 opt = st.session_state.get("option_analysis")
 if opt:
     sig = opt.get("signal", "WAIT")
@@ -160,12 +192,31 @@ if opt:
                     "NEUTRAL — IRON CONDOR CANDIDATE" if neutral else
                     "WAIT — CONDITIONS NOT CONFIRMED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
+    chain_for_sell = st.session_state.get("option_chain_master")
+    spot_for_sell = opt.get("spot")
+    sell_legs = []
+    if bullish:
+        sell_legs = [liquid_sell_strike(chain_for_sell, "PE", spot_for_sell)]
+    elif bearish:
+        sell_legs = [liquid_sell_strike(chain_for_sell, "CE", spot_for_sell)]
+    elif neutral:
+        sell_legs = [liquid_sell_strike(chain_for_sell, "PE", spot_for_sell),
+                     liquid_sell_strike(chain_for_sell, "CE", spot_for_sell)]
+    sell_legs = [leg for leg in sell_legs if leg is not None]
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
         f'<div style="font-size:1.05rem;font-weight:850;color:{signal_color};margin:7px 0;">{signal_title}</div>'
         f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
         unsafe_allow_html=True)
+    if bullish or bearish or neutral:
+        if sell_legs:
+            st.markdown("**Liquid sell strike candidate(s) only**")
+            for leg in sell_legs:
+                st.write(f'{leg["side"]} {leg["strike"]:,.0f} · LTP ₹{leg["ltp"]:.2f} · Bid ₹{leg["bid"]:.2f} / Ask ₹{leg["ask"]:.2f} · Spread {leg["spread_pct"]:.2f}% · Volume {leg["volume"]:,} · OI {leg["oi"]:,}')
+            st.caption("Liquidity filter: live bid/ask available, positive volume and OI, bid-ask spread no wider than 3%; prefers 0.10–0.30 absolute delta when supplied. If no strike passes, no sell strike is shown. Recheck quotes before entry.")
+        else:
+            st.warning("No sell strike currently passes the liquidity filter. Do not force a trade.")
     pcr_value = opt.get("pcr")
     pcr_text = f"{pcr_value:.2f}" if pcr_value is not None else "Unavailable"
     if neutral:
