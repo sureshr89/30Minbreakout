@@ -53,7 +53,30 @@ with st.sidebar:
     st.caption("All market data is sourced from Dhan. No Yahoo Finance dependency.")
 
 if test_sound:
-    components.html("""<script>try{const C=window.parent;const x=new(C.AudioContext||C.webkitAudioContext)();const o=x.createOscillator(),g=x.createGain();o.connect(g);g.connect(x.destination);o.frequency.value=880;g.gain.value=.08;o.start();o.stop(x.currentTime+.3)}catch(e){}</script>""", height=0)
+    components.html("""<script>
+    (async () => {
+      try {
+        const C = window.parent;
+        const AudioCtx = C.AudioContext || C.webkitAudioContext;
+        const ctx = new AudioCtx();
+        if (ctx.state === "suspended") await ctx.resume();
+        const beep = (freq, start) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.0001, ctx.currentTime + start);
+          gain.gain.exponentialRampToValueAtTime(0.22, ctx.currentTime + start + 0.025);
+          gain.gain.setValueAtTime(0.22, ctx.currentTime + start + 0.13);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + 0.19);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + start);
+          osc.stop(ctx.currentTime + start + 0.21);
+        };
+        beep(880, 0); beep(1046, 0.28); beep(1318, 0.56);
+      } catch (e) { console.warn("Sound test blocked by browser", e); }
+    })();
+    </script>""", height=0)
 
 st_autorefresh(interval=refresh*1000, key="nifty360_refresh")
 
