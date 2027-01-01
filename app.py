@@ -200,6 +200,32 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
+option_top = a.get("option_contract")
+st.markdown("### Trade levels & option to watch")
+trade_top = st.columns(6)
+for col, (label, key) in zip(trade_top[:4], [
+    ("NIFTY entry trigger", "entry_level"),
+    ("NIFTY stop-loss", "stop_level"),
+    ("NIFTY target 1", "target1_level"),
+    ("NIFTY target 2", "target2_level"),
+]):
+    value = a.get(key)
+    col.metric(label, f"{value:,.2f}" if value is not None else "—")
+if option_top and option_top.get("status") == "ready":
+    trade_top[4].metric("OPTION TO WATCH", f'{option_top["strike"]:,.0f} {option_top["side"]}')
+    trade_top[5].metric("OPTION BUY ASK", f'{option_top["ask"]:,.2f}')
+    st.caption(f'Candidate: NIFTY {option_top["strike"]:,.0f} {option_top["side"]} · LTP {option_top["ltp"]:,.2f} · Premium stop {option_top["stop_premium"]:,.2f} · Targets {option_top["target1_premium"]:,.2f} / {option_top["target2_premium"]:,.2f} · Spread {option_top["spread_pct"]:.2f}%')
+elif action == "WAIT":
+    trade_top[4].metric("OPTION TO WATCH", "WAIT")
+    trade_top[5].metric("BUY PREMIUM", "—")
+    st.info("No strike is recommended because the NIFTY signal is WAIT.")
+else:
+    trade_top[4].metric("OPTION TO WATCH", "Unavailable")
+    trade_top[5].metric("BUY PREMIUM", "—")
+    st.warning("A directional signal exists, but no option passed the live quote, spread, volume and OI checks. Do not guess a strike.")
+
+st.caption("Index entry/stop/targets are NIFTY spot levels. The option strike is a screened candidate, not an instruction to place an order. Confirm the live quote and liquidity before acting.")
+
 m = st.columns(6)
 m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
 m[1].metric("NEAR FUTURES", f"{future:,.2f}" if future is not None else "Unavailable")
