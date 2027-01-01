@@ -445,10 +445,61 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     else:
         result["sell_reason"] = "SELL levels withheld: no confirmed swing low within the nearby intraday range."
 
+    # Confirmation context: 15m structure, spot/futures alignment, OI and session references.
+    confirm_bars = completed_bars(confirmation_candles) if confirmation_candles is not None else bars
+    if confirm_bars.empty:
+        confirm_bars = bars
+    fifteen = confirm_bars.resample("15min", label="left", closed="left").agg(
+        {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna()
+    if len(fifteen) >= 4:
+        result["structure_15m"] = (
+            "15m rising structure" if fifteen["high"].iloc[-2] > fifteen["high"].iloc[-4]
+            and fifteen["low"].iloc[-2] > fifteen["low"].iloc[-4] else
+            "15m falling structure" if fifteen["high"].iloc[-2] < fifteen["high"].iloc[-4]
+            and fifteen["low"].iloc[-2] < fifteen["low"].iloc[-4] else "15m structure mixed"
+        )
+    else:
+        result["structure_15m"] = "15m confirmation unavailable"
+    result["session_context"] = {
+        "PDH": ref_value("previous_high"), "PDL": ref_value("previous_low"),
+        "Prev close": ref_value("previous_close"), "Today open": ref_value("today_open"),
+        "Today high": ref_value("today_high"), "Today low": ref_value("today_low")
+    }
+    # State is based on completed 5m candle crossing the structural trigger.
+    last_close = float(bars["close"].iloc[-1])
+    prior_close = float(bars["close"].iloc[-2])
+    near_distance = max(0.35 * atr, 2.0)
+    buy_level, sell_level = result["buy_above"], result["sell_below"]
+    result["buy_state"] = "WAITING"
+    result["sell_state"] = "WAITING"
+    if buy_level is not None:
+        if last_close >= buy_level and prior_close < buy_level:
+            result["buy_state"] = "TRIGGERED"
+        elif abs(price - buy_level) <= near_distance:
+            result["buy_state"] = "APPROACHING"
+    if sell_level is not None:
+        if last_close <= sell_level and prior_close > sell_level:
+            result["sell_state"] = "TRIGGERED"
+        elif abs(price - sell_level) <= near_distance:
+            result["sell_state"] = "APPROACHING"
+    result["buy_confirmations"] = {
+        "15m": result["structure_15m"],
+        "volume": result["volume_read"],
+        "futures OI": result["futures_oi_read"],
+        "options OI resistance": result["ce_oi_wall"],
+        "session references": result["session_context"]
+    }
+    result["sell_confirmations"] = {
+        "15m": result["structure_15m"],
+        "volume": result["volume_read"],
+        "futures OI": result["futures_oi_read"],
+        "options OI support": result["pe_oi_wall"],
+        "session references": result["session_context"]
+    }
     if result["buy_above"] is None and result["sell_below"] is None:
         result["reason"] = "No complete entry, structural stop and realistic nearby target on either side. See BUY/SELL checks below."
     else:
-        result["reason"] = "Triggers, stops and targets use 5-minute swings only. Volume, futures OI, option OI and session references are confirmation/context only."
+        result["reason"] = "5-minute swings set levels; 15-minute structure, spot/futures, volume, OI and session references confirm or warn. Trigger requires a completed 5-minute close through the level."
     return result
 
 def select_option_contract(chain, signal, spot):
