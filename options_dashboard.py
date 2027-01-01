@@ -246,9 +246,9 @@ def analyse_chain(df, spot, spot_candles):
 
 def select_option_contract(chain, signal, spot):
     """Select a liquid near-ATM option; premium levels are indicative, not execution instructions."""
-    if signal not in ("BUY CE — trigger confirmation", "BUY PE — trigger confirmation"):
+    if not isinstance(signal, str) or not (signal.startswith("BUY CE") or signal.startswith("BUY PE")):
         return None
-    side = "CE" if "CE" in signal else "PE"
+    side = "CE" if signal.startswith("BUY CE") else "PE"
     rows = chain.copy()
     cols = [f"{side} LTP", f"{side} Bid", f"{side} Ask", f"{side} Vol", f"{side} OI"]
     if any(col not in rows for col in cols):
