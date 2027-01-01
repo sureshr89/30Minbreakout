@@ -208,7 +208,7 @@ basis_pct = basis/spot*100 if basis is not None and spot else None
 spot_levels = a.get("spot_levels") or {}
 future_levels = a.get("future_levels") or {}
 st.markdown("### NIFTY intraday reference levels")
-st.caption("Levels are calculated from completed 5-minute swings. These are price levels only — choose CE or PE yourself.")
+st.caption("Triggers, stops and targets come only from completed 5-minute swings. Volume, OI and session levels are confirmation/context. Choose CE or PE yourself.")
 def show_level_set(title, levels):
     st.markdown(f"**{title}**")
     if not levels or not any(levels.get(k) is not None for k in ["buy_above","sell_below"]):
@@ -237,7 +237,7 @@ with st.expander("Nearest NIFTY futures levels and OI", expanded=False):
     f_oi, f_change = st.columns(2)
     f_oi.metric("Futures open interest", f'{a["futures_oi"]:,.0f}' if a.get("futures_oi") is not None else "Not supplied by Dhan")
     f_change.metric("Latest candle OI change", f'{a["futures_oi_change"]:+,.0f}' if a.get("futures_oi_change") is not None else "Not available")
-st.caption("Nearby CE OI walls are used as possible upside resistance/targets; nearby PE OI walls as possible downside support/targets. Previous-session option OI change is not treated as live intraday buildup. Futures OI candle changes are used when Dhan supplies them. No option contract is selected and no orders are placed.")
+st.caption("Nearby CE/PE OI concentrations are confirmation/context only; they do not create entry or target levels. Previous-session option OI change is not treated as live intraday buildup. Futures OI candle changes are used when Dhan supplies them. No option contract is selected and no orders are placed.")
 
 m = st.columns(4)
 m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
@@ -325,10 +325,10 @@ with tab_method:
     - **Price structure:** completed 5-minute swing highs/lows determine nearby triggers; recent HH/HL or LH/LL structure helps describe direction.
     - **Intraday distance cap:** triggers and target references must remain within 1.5 times 5-minute ATR and 0.35% of price.
     - **Stop-loss:** placed beyond the relevant prior swing low/high (structural invalidation), not at a fixed risk-reward multiple.
-    - **Target:** uses the next opposing swing or nearby CE/PE OI concentration wall; if no realistic target is visible inside the intraday range, that side is withheld.
+    - **Target:** uses the next opposing 5-minute swing only; if no realistic target is visible inside the intraday range, that side is withheld.
     - **Volume:** latest completed 5-minute futures volume is compared with its prior 20-bar average. Very light participation suppresses levels; stronger participation supports them.
     - **Futures OI:** latest completed futures OI candle change is interpreted alongside futures price change when Dhan supplies OI history.
-    - **Options OI:** nearby CE OI concentration can act as upside resistance/target; nearby PE OI concentration can act as downside support/target. Dhan previous-session OI is never called live intraday buildup.
+    - **Options OI:** nearby CE/PE concentration is displayed as resistance/support context only; it does not set triggers or targets. Dhan previous-session OI is never called live intraday buildup.
     """)
     st.warning("This dashboard publishes reference levels only, not BUY/SELL or CE/PE recommendations. Levels require completed 5-minute candles and are capped to a nearby intraday range.")
     st.markdown("**Data limitations**")
