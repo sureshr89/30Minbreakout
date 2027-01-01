@@ -1,0 +1,73 @@
+"""Top-of-dashboard index breadth cards using Dhan index candles."""
+import pandas as pd
+from dhan_client import fetch_minutes
+
+MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
+INDEX_CARDS = [
+    ("NIFTY", "NIFTY", "NSE"),
+    ("BANK NIFTY", "BANKNIFTY", "NSE"),
+    ("SENSEX", "SENSEX", "BSE"),
+    ("FIN NIFTY", "FINNIFTY", "NSE"),
+    ("MIDCAP NIFTY", "MIDCPNIFTY", "NSE"),
+]
+
+def resolve_index_rows():
+    master = pd.read_csv(MASTER_URL, low_memory=False)
+    master.columns = master.columns.astype(str).str.strip()
+    required = {"SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_SEGMENT",
+                "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"}
+    missing = required - set(master.columns)
+    if missing:
+        raise RuntimeError("Dhan index master fields missing: " + ", ".join(sorted(missing)))
+    for col in ("SEM_EXM_EXCH_ID", "SEM_SEGMENT", "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"):
+        master[col] = master[col].fillna("").astype(str).str.upper().str.strip()
+    indices = master[(master["SEM_SEGMENT"] == "I") &
+                     (master["SEM_INSTRUMENT_NAME"] == "INDEX")]
+    resolved = {}
+    for label, symbol, exchange in INDEX_CARDS:
+        matches = indices[(indices["SEM_EXM_EXCH_ID"] == exchange) &
+                          (indices["SEM_TRADING_SYMBOL"] == symbol)]
+        if len(matches) != 1:
+            resolved[label] = None
+            continue
+        item = matches.iloc[0]
+        resolved[label] = {
+            "symbol": symbol,
+            "security_id": str(item["SEM_SMST_SECURITY_ID"]),
+            "exchange_segment": "IDX_I",
+            "instrument_type": "INDEX",
+            "kind": "INDEX",
+            "lot_size": 1,
+        }
+    return resolved
+
+def get_index_card_data(dhan):
+    rows = resolve_index_rows()
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    output = {}
+    for label, symbol, exchange in INDEX_CARDS:
+        row = rows.get(label)
+        if row is None:
+            output[label] = {"error": f"{symbol} not found in Dhan {exchange} index master"}
+            continue
+        try:
+            candles = fetch_minutes(dhan, row, lookback_days=7)
+            candles = candles.sort_index()
+            current_day = candles[candles.index.date == today]
+            previous_days = candles[candles.index.date < today]
+            if current_day.empty or previous_days.empty:
+                raise RuntimeError("Today's open or previous trading day's close is unavailable")
+            day_open = float(current_day["open"].iloc[0])
+            previous_close = float(previous_days.groupby(previous_days.index.date).tail(1)["close"].iloc[-1])
+            current_price = float(candles["close"].iloc[-1])
+            green = current_price > day_open and current_price > previous_close
+            output[label] = {
+                "price": current_price,
+                "today_open": day_open,
+                "previous_close": previous_close,
+                "green": green,
+                "symbol": symbol,
+            }
+        except Exception as exc:
+            output[label] = {"error": f"{type(exc).__name__}: {exc}"}
+    return output
