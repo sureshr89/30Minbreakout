@@ -16,6 +16,12 @@ st.markdown("""
 </style>""", unsafe_allow_html=True)
 st.title("📈 BREAKOUT PRO")
 st.caption("DHANHQ · NSE STOCK & INDEX SCANNER · SIGNAL ONLY — NO ORDERS")
+STRATEGY_VERSION = "v3-prev-close-day-open-risk2000"
+if st.session_state.get("bt_strategy_version") != STRATEGY_VERSION:
+    for key in ("bt_trades", "bt_errors", "bt_period"):
+        st.session_state.pop(key, None)
+    st.session_state["bt_strategy_version"] = STRATEGY_VERSION
+
 with st.sidebar:
     st.header("Strategy settings")
     vol_mult = st.number_input("Volume multiple",1.0,5.0,1.5,0.1)
@@ -67,7 +73,7 @@ with tab_backtest:
     end_date = c2.date_input("End date", value=datetime(2026,12,31).date())
     costs = c3.number_input("Estimated costs per completed trade (₹)", min_value=0.0, value=0.0, step=5.0)
     st.caption("Entry is at the confirmed 5-minute candle close. If stop and target are both touched in one candle, stop-loss is assumed first. Positions are closed at the session close if neither level is hit.")
-    if st.button("▶ Run December backtest", type="primary"):
+    if st.button("▶ Run FRESH backtest with updated filters", type="primary"):
         if start_date > end_date:
             st.error("Start date must be on or before end date.")
         else:
@@ -88,7 +94,9 @@ with tab_backtest:
             st.session_state["bt_trades"]=combined
             st.session_state["bt_errors"]=errors
             st.session_state["bt_period"]=f"{start_date} to {end_date}"
+            st.session_state["bt_strategy_version"]=STRATEGY_VERSION
     if "bt_trades" in st.session_state:
+        st.info(f"Results: {st.session_state.get('bt_period', 'unknown period')} · Strategy {st.session_state.get('bt_strategy_version', 'unknown')} · Stock risk ₹2,000 · Prior-day close + today-open filter enabled.")
         trades=st.session_state["bt_trades"]
         if trades.empty:
             st.warning("No trades were generated. Check data errors, date range, and watchlist symbols.")
