@@ -226,6 +226,7 @@ def refresh_nifty():
                 "entry": levels.get("buy_above" if side == "buy" else "sell_below"),
                 "stop": levels.get("buy_sl" if side == "buy" else "sell_sl"),
                 "target": levels.get("buy_target" if side == "buy" else "sell_target"),
+                "target_type": levels.get("buy_target_type" if side == "buy" else "sell_target_type", "target type unavailable"),
                 "confirmed_at": datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST"),
                 "expires_at": now_epoch + 15 * 60,
             }
@@ -306,10 +307,12 @@ def show_level_set(title, levels):
     cols[0].metric("BUY ABOVE", f'{levels["buy_above"]:,.2f}' if levels.get("buy_above") is not None else "Not clear")
     cols[1].metric("Stop-loss", f'{levels["buy_sl"]:,.2f}' if levels.get("buy_sl") is not None else "—")
     cols[2].metric("Intraday target", f'{levels["buy_target"]:,.2f}' if levels.get("buy_target") is not None else "—")
+    if levels.get("buy_target") is not None: cols[2].caption(levels.get("buy_target_type", "Target"))
     cols = st.columns(3)
     cols[0].metric("SELL BELOW", f'{levels["sell_below"]:,.2f}' if levels.get("sell_below") is not None else "Not clear")
     cols[1].metric("Stop-loss", f'{levels["sell_sl"]:,.2f}' if levels.get("sell_sl") is not None else "—")
     cols[2].metric("Intraday target", f'{levels["sell_target"]:,.2f}' if levels.get("sell_target") is not None else "—")
+    if levels.get("sell_target") is not None: cols[2].caption(levels.get("sell_target_type", "Target"))
     if levels.get("volume_ratio") is not None:
         st.caption(f'5m ATR: {levels["atr"]:,.2f} · Futures volume / prior 20-bar average: {levels["volume_ratio"]:.2f}x · {levels.get("volume_read", "Volume context unavailable")}')
     else:
@@ -351,6 +354,7 @@ if active_trigger:
     ac1.metric("Original breakout level", f'{active_trigger["entry"]:,.2f}' if active_trigger.get("entry") is not None else "—")
     ac2.metric("Stop-loss", f'{active_trigger["stop"]:,.2f}' if active_trigger.get("stop") is not None else "—")
     ac3.metric("Target", f'{active_trigger["target"]:,.2f}' if active_trigger.get("target") is not None else "Not clear")
+    st.caption("Target method: " + str(active_trigger.get("target_type", "Not specified")) + ". A provisional 2R target is replaced by a valid 5-minute swing target when one becomes available.")
     st.caption(f'Confirmed at {active_trigger.get("confirmed_at", "recently")}. Signal remains visible for up to 15 minutes; check current price before considering any entry.')
 
 # Recommend a liquid option after a fresh trigger and retain its direction with the signal.
