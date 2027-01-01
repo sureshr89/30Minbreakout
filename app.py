@@ -46,7 +46,7 @@ st.caption("ONE INDEX. DEEPER ANALYSIS. SPOT · FUTURES · OPTIONS · OPEN INTER
 with st.sidebar:
     st.markdown("## Control room")
     refresh = st.selectbox("Auto-refresh", [60, 90, 120, 180], index=0, format_func=lambda x: f"Every {x} seconds")
-    sound = st.checkbox("Sound on new confirmed trigger", value=False)
+    sound = st.checkbox("Sound on new confirmed trigger", value=True)
     test_sound = st.button("🔔 Test sound")
     st.divider()
     st.caption("Intraday reference levels and indicative CE/PE contract shortlist. No orders are placed.")
