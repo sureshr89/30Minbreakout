@@ -259,22 +259,34 @@ def analyse_chain(df, spot, spot_candles):
     }
 
 
-def calculate_intraday_levels(candles, reference_price, chain=None):
-    """Calculate nearby reference levels from confirmed, completed 5-minute swings."""
+def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=None, confirmation_candles=None):
+    """Build intraday levels from completed swings, volume, futures OI and option OI walls.
+
+    Option-chain previous_oi is a prior-session reference, never treated as live intraday OI.
+    """
     empty = {"buy_above": None, "buy_sl": None, "buy_target": None,
              "sell_below": None, "sell_sl": None, "sell_target": None,
-             "atr": None, "volume_ratio": None, "reason": "Insufficient completed candles."}
+             "atr": None, "volume_ratio": None, "volume_read": "Unavailable",
+             "futures_oi_change": None, "futures_oi_read": "Unavailable",
+             "ce_oi_wall": None, "pe_oi_wall": None, "buy_reason": None,
+             "sell_reason": None, "reason": "Insufficient completed candles."}
     if candles is None or candles.empty or reference_price is None:
         return empty
-    d = candles.copy().sort_index()
-    d = d[~d.index.duplicated(keep="last")]
-    d = d[d.index.date == d.index[-1].date()]
-    bars_all, _ = resample_candles(d)
-    if bars_all.empty:
-        return empty
-    tz = bars_all.index.tz
-    now = pd.Timestamp.now(tz=tz) if tz is not None else pd.Timestamp.now()
-    bars = bars_all.loc[(bars_all.index + pd.Timedelta(minutes=5)) <= now].tail(48).copy()
+
+    def completed_bars(frame):
+        if frame is None or frame.empty:
+            return pd.DataFrame()
+        z = frame.copy().sort_index()
+        z = z[~z.index.duplicated(keep="last")]
+        z = z[z.index.date == z.index[-1].date()]
+        all_bars, _ = resample_candles(z)
+        if all_bars.empty:
+            return all_bars
+        tz0 = all_bars.index.tz
+        now0 = pd.Timestamp.now(tz=tz0) if tz0 is not None else pd.Timestamp.now()
+        return all_bars.loc[(all_bars.index + pd.Timedelta(minutes=5)) <= now0].tail(48).copy()
+
+    bars = completed_bars(candles)
     if len(bars) < 12:
         empty["reason"] = f"Need 12 completed 5-minute candles; have {len(bars)}."
         return empty
@@ -285,53 +297,125 @@ def calculate_intraday_levels(candles, reference_price, chain=None):
     if pd.isna(atr_value) or atr_value <= 0:
         empty["reason"] = "ATR is not ready."
         return empty
-    atr = float(atr_value)
-    price = float(reference_price)
+    atr, price = float(atr_value), float(reference_price)
     max_gap = min(1.5 * atr, price * 0.0035)
     highs, lows = bars["high"].to_numpy(), bars["low"].to_numpy()
     swing_highs, swing_lows = [], []
     for i in range(2, len(bars)-2):
         if highs[i] >= max(highs[i-2:i]) and highs[i] > max(highs[i+1:i+3]):
-            swing_highs.append(float(highs[i]))
+            swing_highs.append((i, float(highs[i])))
         if lows[i] <= min(lows[i-2:i]) and lows[i] < min(lows[i+1:i+3]):
-            swing_lows.append(float(lows[i]))
-    upper = [v for v in swing_highs if price < v <= price + max_gap]
-    lower = [v for v in swing_lows if price - max_gap <= v < price]
+            swing_lows.append((i, float(lows[i])))
+    upper = [(i, v) for i, v in swing_highs if price < v <= price + max_gap]
+    lower = [(i, v) for i, v in swing_lows if price - max_gap <= v < price]
     if not upper:
         v = float(bars["high"].tail(6).max())
-        if price < v <= price + max_gap: upper = [v]
+        if price < v <= price + max_gap: upper = [(len(bars)-1, v)]
     if not lower:
         v = float(bars["low"].tail(6).min())
-        if price - max_gap <= v < price: lower = [v]
+        if price - max_gap <= v < price: lower = [(len(bars)-1, v)]
+
     result = dict(empty)
     result["atr"] = atr
-    baseline = float(bars["volume"].iloc[-21:-1].mean()) if len(bars) >= 21 else None
-    result["volume_ratio"] = float(bars["volume"].iloc[-1] / baseline) if baseline and baseline > 0 else None
-    if upper:
-        trigger = min(upper) + max(0.05 * atr, 0.5)
-        stop = max(float(bars["low"].tail(5).min()), trigger - 0.75 * atr)
-        risk = trigger - stop
-        if risk > 0:
-            result.update({"buy_above": trigger, "buy_sl": stop,
-                           "buy_target": trigger + min(1.5 * risk, 1.25 * atr)})
-    if lower:
-        trigger = max(lower) - max(0.05 * atr, 0.5)
-        stop = min(float(bars["high"].tail(5).max()), trigger + 0.75 * atr)
-        risk = stop - trigger
-        if risk > 0:
-            result.update({"sell_below": trigger, "sell_sl": stop,
-                           "sell_target": trigger - min(1.5 * risk, 1.25 * atr)})
-    result["reason"] = "Levels use completed 5-minute swings and a nearby intraday distance cap."
-    if chain is not None and not chain.empty:
+
+    # Prefer futures traded volume for confirmation when available; otherwise use this instrument.
+    vol_bars = completed_bars(confirmation_candles) if confirmation_candles is not None else pd.DataFrame()
+    if vol_bars.empty:
+        vol_bars = bars
+    if len(vol_bars) >= 21:
+        baseline = float(vol_bars["volume"].iloc[-21:-1].mean())
+        latest_vol = float(vol_bars["volume"].iloc[-1])
+        if baseline > 0:
+            result["volume_ratio"] = latest_vol / baseline
+    vr = result["volume_ratio"]
+    result["volume_read"] = ("Strong participation" if vr is not None and vr >= 1.25 else
+                             "Light participation" if vr is not None and vr < 0.80 else
+                             "Normal participation" if vr is not None else "Volume baseline unavailable")
+
+    # Futures OI is genuinely intraday only when Dhan returns a time series of OI candles.
+    oi_bars = completed_bars(oi_candles) if oi_candles is not None else pd.DataFrame()
+    if not oi_bars.empty and "open_interest" in oi_bars and len(oi_bars) >= 2:
+        oi_series = pd.to_numeric(oi_bars["open_interest"], errors="coerce").dropna()
+        if len(oi_series) >= 2:
+            oi_delta = float(oi_series.iloc[-1] - oi_series.iloc[-2])
+            price_delta = float(oi_bars["close"].iloc[-1] - oi_bars["close"].iloc[-2])
+            result["futures_oi_change"] = oi_delta
+            result["futures_oi_read"] = (
+                "Price up + futures OI up (long build-up clue)" if price_delta > 0 and oi_delta > 0 else
+                "Price down + futures OI up (short build-up clue)" if price_delta < 0 and oi_delta > 0 else
+                "Price up + futures OI down (short-covering clue)" if price_delta > 0 and oi_delta < 0 else
+                "Price down + futures OI down (long-unwinding clue)" if price_delta < 0 and oi_delta < 0 else
+                "Futures OI/price mixed or unchanged"
+            )
+
+    # Current option OI gives concentration walls; previous_oi is not intraday history.
+    if chain is not None and not chain.empty and "Strike" in chain:
         x = chain.copy()
         for c in ["CE OI", "PE OI"]:
-            if c in x: x[c] = pd.to_numeric(x[c], errors="coerce").fillna(0)
-        if "CE OI" in x and x["CE OI"].max() > 0:
-            result["ce_oi_wall"] = float(x.loc[x["CE OI"].idxmax(), "Strike"])
-        if "PE OI" in x and x["PE OI"].max() > 0:
-            result["pe_oi_wall"] = float(x.loc[x["PE OI"].idxmax(), "Strike"])
-    return result
+            if c not in x: x[c] = 0
+            x[c] = pd.to_numeric(x[c], errors="coerce").fillna(0)
+        above = x[(x["Strike"] > price) & (x["Strike"] <= price + max_gap)]
+        below = x[(x["Strike"] < price) & (x["Strike"] >= price - max_gap)]
+        if not above.empty and above["CE OI"].max() > 0:
+            result["ce_oi_wall"] = float(above.loc[above["CE OI"].idxmax(), "Strike"])
+        if not below.empty and below["PE OI"].max() > 0:
+            result["pe_oi_wall"] = float(below.loc[below["PE OI"].idxmax(), "Strike"])
 
+    # HH/HL and LH/LL are used as directional context, not as a fixed RR multiplier.
+    recent = bars.tail(8)
+    rising_structure = (len(recent) >= 6 and float(recent["high"].tail(3).mean()) >
+                        float(recent["high"].head(3).mean()) and
+                        float(recent["low"].tail(3).mean()) > float(recent["low"].head(3).mean()))
+    falling_structure = (len(recent) >= 6 and float(recent["high"].tail(3).mean()) <
+                         float(recent["high"].head(3).mean()) and
+                         float(recent["low"].tail(3).mean()) < float(recent["low"].head(3).mean()))
+    vol_support = vr is None or vr >= 0.80
+    oi_read = result["futures_oi_read"]
+    buy_oi_support = "long build-up" in oi_read or "short-covering" in oi_read
+    sell_oi_support = "short build-up" in oi_read or "long-unwinding" in oi_read
+
+    if upper:
+        swing_i, swing = min(upper, key=lambda item: item[1])
+        trigger = swing + max(0.05 * atr, 0.5)
+        # Invalidation belongs below the latest meaningful HL, not an arbitrary ATR multiple.
+        prior_lows = [v for i, v in swing_lows if i < swing_i and v < trigger]
+        structural_low = max(prior_lows[-3:]) if prior_lows else float(bars["low"].tail(5).min())
+        stop = structural_low - max(0.03 * atr, 0.5)
+        risk = trigger - stop
+        # Target is the next opposing structure/OI wall; never manufacture a fixed 1:2 target.
+        targets = [v for _, v in swing_highs if v > trigger]
+        if result["ce_oi_wall"] is not None and result["ce_oi_wall"] > trigger:
+            targets.append(result["ce_oi_wall"])
+        target = min(targets) if targets else None
+        if target is not None and target - trigger > max_gap:
+            target = None
+        if risk > 0 and target is not None and target > trigger and vol_support:
+            result.update({"buy_above": trigger, "buy_sl": stop, "buy_target": target})
+            result["buy_reason"] = "Nearby swing resistance; " + ("HH/HL structure" if rising_structure else "structure not clearly rising") + f"; {result['volume_read']}; " + (oi_read if oi_read != "Unavailable" else "futures OI unavailable") + "; target at next resistance/OI wall."
+    if lower:
+        swing_i, swing = max(lower, key=lambda item: item[1])
+        trigger = swing - max(0.05 * atr, 0.5)
+        prior_highs = [v for i, v in swing_highs if i < swing_i and v > trigger]
+        structural_high = min(prior_highs[-3:]) if prior_highs else float(bars["high"].tail(5).max())
+        stop = structural_high + max(0.03 * atr, 0.5)
+        risk = stop - trigger
+        targets = [v for _, v in swing_lows if v < trigger]
+        if result["pe_oi_wall"] is not None and result["pe_oi_wall"] < trigger:
+            targets.append(result["pe_oi_wall"])
+        target = max(targets) if targets else None
+        if target is not None and trigger - target > max_gap:
+            target = None
+        if risk > 0 and target is not None and target < trigger and vol_support:
+            result.update({"sell_below": trigger, "sell_sl": stop, "sell_target": target})
+            result["sell_reason"] = "Nearby swing support; " + ("LH/LL structure" if falling_structure else "structure not clearly falling") + f"; {result['volume_read']}; " + (oi_read if oi_read != "Unavailable" else "futures OI unavailable") + "; target at next support/OI wall."
+
+    if result["buy_above"] is None and result["sell_below"] is None:
+        result["reason"] = ("No clean nearby structure/target, or volume participation is too light; levels withheld."
+                            if vr is not None and vr < 0.80 else
+                            "No clean nearby swing with a realistic next structure/OI target inside the intraday range.")
+    else:
+        result["reason"] = "Levels use completed 5-minute swings, structural invalidation, volume participation and nearby option-OI walls. Futures OI is used as live context only when Dhan supplies candle history."
+    return result
 
 def select_option_contract(chain, signal, spot):
     """Select a liquid near-ATM option; premium levels are indicative, not execution instructions."""
