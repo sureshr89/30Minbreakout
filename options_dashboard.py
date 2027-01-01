@@ -274,7 +274,7 @@ def analyse_chain(df, spot, spot_candles):
     }
 
 
-def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=None, confirmation_candles=None, session_levels=None, volume_candles=None, max_stop_atr=1.5):
+def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=None, confirmation_candles=None, session_levels=None, volume_candles=None, max_stop_atr=1.0):
     """Build intraday levels from completed swings, volume, futures OI and option OI walls.
 
     Option-chain previous_oi is a prior-session reference, never treated as live intraday OI.
@@ -345,7 +345,7 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     # Search a little wider for the nearest usable structure. The old 1.5 ATR
     # search could return no candidates in a fast trend even when a recent
     # completed 5m range edge was visible on the chart.
-    candidate_gap = max(max_gap, min(2.5 * atr, price * 0.005))
+    candidate_gap = max(max_gap, min(1.5 * atr, price * 0.0035))
     lower_edge = price - candidate_gap
     upper_edge = price + candidate_gap
     upper = [(i, v) for i, v in swing_highs if price <= v <= upper_edge]
@@ -466,7 +466,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         # room to cover at least the structural risk and a meaningful fraction of ATR.
         min_buy_room = max(0.75 * atr, buy_risk) if buy_risk > 0 else 0.75 * atr
         usable_targets = [v for v in targets if min_buy_room <= v - buy_trigger <= max_gap]
-        buy_target = min(usable_targets) if usable_targets else (buy_trigger + 2.0 * buy_risk if buy_risk > 0 else None)
+        provisional_buy_target = buy_trigger + 2.0 * buy_risk if buy_risk > 0 else None
+        if provisional_buy_target is not None and provisional_buy_target - buy_trigger > 2.0 * atr:
+            provisional_buy_target = None
+        buy_target = min(usable_targets) if usable_targets else provisional_buy_target
         buy_target_type = "5m swing target" if usable_targets else "provisional 2R target"
         buy_blockers = []
         if buy_risk <= 0: buy_blockers.append("structural stop is not valid")
@@ -506,7 +509,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         targets = [v for _, v in swing_lows if v < sell_trigger]
         min_sell_room = max(0.75 * atr, sell_risk) if sell_risk > 0 else 0.75 * atr
         usable_targets = [v for v in targets if min_sell_room <= sell_trigger - v <= max_gap]
-        sell_target = max(usable_targets) if usable_targets else (sell_trigger - 2.0 * sell_risk if sell_risk > 0 else None)
+        provisional_sell_target = sell_trigger - 2.0 * sell_risk if sell_risk > 0 else None
+        if provisional_sell_target is not None and sell_trigger - provisional_sell_target > 2.0 * atr:
+            provisional_sell_target = None
+        sell_target = max(usable_targets) if usable_targets else provisional_sell_target
         sell_target_type = "5m swing target" if usable_targets else "provisional 2R target"
         sell_blockers = []
         if sell_risk <= 0: sell_blockers.append("structural stop is not valid")
