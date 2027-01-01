@@ -135,10 +135,14 @@ def analyse_chain(df, spot, spot_candles):
     recent_high=float(prev["high"].max()) if len(prev)==3 else None
     recent_low=float(prev["low"].min()) if len(prev)==3 else None
     atr=None
-    if len(bars)>=15:
+    # Use a shorter warm-up at the start of a session so watch levels are still
+    # available before 15 completed 5-minute bars. Never label these as confirmed signals.
+    if len(bars)>=4:
         pc=bars["close"].shift(1)
         tr=pd.concat([bars["high"]-bars["low"],(bars["high"]-pc).abs(),(bars["low"]-pc).abs()],axis=1).max(axis=1)
-        atr=float(tr.rolling(14).mean().iloc[-1])
+        valid_tr=tr.dropna()
+        if len(valid_tr)>=3:
+            atr=float(valid_tr.tail(14).mean())
     price_up=len(d)>=2 and close>float(d["close"].iloc[-2])
     price_down=len(d)>=2 and close<float(d["close"].iloc[-2])
     bull_oi=pe_change>0 and pe_change>ce_change
