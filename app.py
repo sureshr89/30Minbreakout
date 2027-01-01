@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import time
 import pandas as pd
 import streamlit as st
@@ -57,7 +57,7 @@ with tab_backtest:
             rows=watch.to_dict("records")
             for ix,row in enumerate(rows):
                 try:
-                    candles=fetch_minutes(dhan,row,from_date=f"{start_date} 09:00:00",to_date=f"{end_date} 16:00:00")
+                    candles=fetch_minutes(dhan,row,from_date=f"{(start_date - timedelta(days=20))} 09:00:00",to_date=f"{end_date} 16:00:00")
                     trades=run_backtest(str(row["symbol"]),str(row["kind"]),candles,
                         start_date,end_date,risk_cap=float(risk_cap),volume_multiple=float(vol_mult),
                         costs_per_trade=float(costs),lot_size=int(row["lot_size"]))
@@ -75,19 +75,16 @@ with tab_backtest:
         if trades.empty:
             st.warning("No trades were generated. Check data errors, date range, and watchlist symbols.")
         else:
-            net=float(trades["net_pnl"].sum())
             wins=int((trades["net_pnl"]>0).sum())
-            gross_profit=float(trades.loc[trades.net_pnl>0,"net_pnl"].sum())
-            gross_loss=abs(float(trades.loc[trades.net_pnl<0,"net_pnl"].sum()))
-            pf=gross_profit/gross_loss if gross_loss else float("inf")
-            equity=trades.sort_values("exit_time")["net_pnl"].cumsum()
-            dd=float((equity-equity.cummax()).min()) if len(equity) else 0.0
-            a,b,c,d,e=st.columns(5)
+            stock_net=float(trades.loc[trades.kind=="STOCK","net_pnl"].sum())
+            index_points=float(trades.loc[trades.kind=="INDEX","pnl_points"].sum())
+            a,b,c,d=st.columns(4)
             a.metric("Trades",len(trades)); b.metric("Win rate",f"{wins/len(trades)*100:.1f}%")
-            c.metric("Net P&L",f"₹{net:,.2f}"); d.metric("Profit factor",f"{pf:.2f}")
-            e.metric("Max drawdown",f"₹{dd:,.2f}")
+            c.metric("Stocks net P&L",f"₹{stock_net:,.2f}")
+            d.metric("Indices net points",f"{index_points:,.2f}")
+            st.caption("Stock P&L is estimated in rupees using the ₹1,000 risk-based quantity. Index results are shown in index points (one index unit); they are not converted to rupees or treated as option trades.")
             st.subheader("Performance by symbol")
-            summary=trades.groupby(["kind","symbol"]).agg(trades=("symbol","count"),win_rate=("net_pnl",lambda x:(x>0).mean()*100),net_pnl=("net_pnl","sum"),avg_R=("r_multiple","mean")).reset_index()
+            summary=trades.groupby(["kind","symbol","pnl_unit"]).agg(trades=("symbol","count"),win_rate=("net_pnl",lambda x:(x>0).mean()*100),net_result=("net_pnl","sum"),avg_R=("r_multiple","mean")).reset_index()
             st.dataframe(summary,use_container_width=True,hide_index=True)
             st.subheader("Trade log")
             st.dataframe(trades,use_container_width=True,hide_index=True)
