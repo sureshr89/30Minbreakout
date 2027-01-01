@@ -3,7 +3,7 @@ from engine import resample_candles, last_swing, _indicators
 
 def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
                  volume_multiple=1.5, costs_per_trade=0.0, lot_size=1):
-    """5m close-confirmed breakout backtest. Stop is assumed first on same-bar SL/target collision."""
+    """One valid trade maximum per instrument per day; no trade means no SL/target. Stop wins same-bar collisions."""
     five, thirty = resample_candles(minute_df)
     thirty = _indicators(thirty)
     start = pd.Timestamp(start_date)
@@ -14,9 +14,14 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
     if five.empty:
         return pd.DataFrame()
     trades = []
+    traded_days = set()  # Maximum one valid entry per instrument per trading day.
     i = 21
     while i < len(five):
         bar_time = five.index[i]
+        trade_day = bar_time.date()
+        if trade_day in traded_days:
+            i += 1
+            continue
         if bar_time < start:
             i += 1
             continue
@@ -57,6 +62,9 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
         if qty < 1:
             i += 1
             continue
+        # A valid entry exists only after breakout, volume, filter, swing SL and sizing all pass.
+        # Lock this instrument for the rest of the trading day; no second entry is allowed.
+        traded_days.add(trade_day)
         target = close + 2*risk_points if side == "BUY" else close - 2*risk_points
         exit_price, exit_time, exit_reason = None, None, None
         j = i + 1
