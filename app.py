@@ -109,21 +109,21 @@ if "nse_breadth_at" not in st.session_state or time.time() - st.session_state.ge
         st.session_state.nse_breadth_errors = [f"{type(exc).__name__}: {exc}"]
     st.session_state.nse_breadth_at = time.time()
 
-st.markdown("### NSE STOCKS ABOVE BOTH")
-st.caption("NIFTY 50 NSE cash stocks where LTP is above today's open and previous trading day's close.")
 bullish_table = st.session_state.get("nse_bullish_stocks")
-if bullish_table is not None and not bullish_table.empty:
-    st.dataframe(bullish_table, use_container_width=True, hide_index=True)
-else:
-    st.info("No stocks currently meet both bullish conditions, or Dhan data is unavailable.")
+with st.expander("NSE STOCKS ABOVE BOTH · BULLISH", expanded=False):
+    st.caption("LTP above today's open and previous trading day's close.")
+    if bullish_table is not None and not bullish_table.empty:
+        st.dataframe(bullish_table, use_container_width=True, hide_index=True)
+    else:
+        st.info("No stocks currently meet both bullish conditions, or Dhan data is unavailable.")
 
-st.markdown("### NSE STOCKS BELOW BOTH")
-st.caption("NIFTY 50 NSE cash stocks where LTP is below today's open and previous trading day's close.")
 bearish_table = st.session_state.get("nse_bearish_stocks")
-if bearish_table is not None and not bearish_table.empty:
-    st.dataframe(bearish_table, use_container_width=True, hide_index=True)
-else:
-    st.info("No stocks currently meet both bearish conditions, or Dhan data is unavailable.")
+with st.expander("NSE STOCKS BELOW BOTH · BEARISH", expanded=False):
+    st.caption("LTP below today's open and previous trading day's close.")
+    if bearish_table is not None and not bearish_table.empty:
+        st.dataframe(bearish_table, use_container_width=True, hide_index=True)
+    else:
+        st.info("No stocks currently meet both bearish conditions, or Dhan data is unavailable.")
 
 breadth_errors = st.session_state.get("nse_breadth_errors", [])
 if breadth_errors:
