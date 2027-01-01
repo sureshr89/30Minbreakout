@@ -16,7 +16,7 @@ st.markdown("""
 </style>""", unsafe_allow_html=True)
 st.title("📈 BREAKOUT PRO")
 st.caption("DHANHQ · NSE STOCK & INDEX SCANNER · SIGNAL ONLY — NO ORDERS")
-STRATEGY_VERSION = "v3-prev-close-day-open-risk2000"
+STRATEGY_VERSION = "v4-nifty-direction-aligned-risk2000"
 if st.session_state.get("bt_strategy_version") != STRATEGY_VERSION:
     for key in ("bt_trades", "bt_errors", "bt_period"):
         st.session_state.pop(key, None)
@@ -27,7 +27,7 @@ with st.sidebar:
     vol_mult = st.number_input("Volume multiple",1.0,5.0,1.5,0.1)
     risk_cap = st.number_input("Maximum stock risk ₹",100,2000,2000,100)
     refresh = st.selectbox("Scan refresh (seconds)",[30,60,120],index=1)
-    st.caption("30m O/C above/below EMA9 + session VWAP; 30m close above/below prior close and day open · 5m close breakout · swing SL · 2R")
+    st.caption("30m O/C above/below EMA9 + session VWAP; 30m close above/below prior close and day open · same completed NIFTY 30m direction required · 5m close breakout · swing SL · 2R")
     st_autorefresh(interval=int(refresh) * 1000, key="breakout_auto_refresh")
 
 from universe import build_default_watchlist
@@ -79,16 +79,33 @@ with tab_backtest:
         else:
             all_trades=[]; errors=[]; progress=st.progress(0)
             rows=watch.to_dict("records")
+            candle_data={}
             for ix,row in enumerate(rows):
                 try:
-                    candles=fetch_minutes(dhan,row,from_date=f"{(start_date - timedelta(days=20))} 09:00:00",to_date=f"{end_date} 16:00:00")
-                    trades=run_backtest(str(row["symbol"]),str(row["kind"]),candles,
-                        start_date,end_date,risk_cap=float(risk_cap),volume_multiple=float(vol_mult),
-                        costs_per_trade=float(costs),lot_size=int(row["lot_size"]))
-                    if not trades.empty: all_trades.append(trades)
+                    candle_data[str(row["symbol"]).upper()]=fetch_minutes(
+                        dhan,row,from_date=f"{(start_date - timedelta(days=20))} 09:00:00",
+                        to_date=f"{end_date} 16:00:00")
                 except Exception as e:
                     errors.append(f'{row["symbol"]}: {e}')
                 progress.progress((ix+1)/max(1,len(rows)))
+            nifty_df=candle_data.get("NIFTY")
+            if nifty_df is None or nifty_df.empty:
+                errors.append("NIFTY benchmark data is missing: stock and index trades cannot be direction-filtered.")
+            else:
+                for ix,row in enumerate(rows):
+                    symbol=str(row["symbol"])
+                    candles=candle_data.get(symbol.upper())
+                    if candles is None or candles.empty:
+                        continue
+                    try:
+                        trades=run_backtest(symbol,str(row["kind"]),candles,
+                            start_date,end_date,risk_cap=float(risk_cap),volume_multiple=float(vol_mult),
+                            costs_per_trade=float(costs),lot_size=int(row["lot_size"]),
+                            nifty_df=nifty_df)
+                        if not trades.empty: all_trades.append(trades)
+                    except Exception as e:
+                        errors.append(f'{symbol}: {e}')
+                    progress.progress((ix+1)/max(1,len(rows)))
             progress.empty()
             combined=pd.concat(all_trades,ignore_index=True) if all_trades else pd.DataFrame()
             st.session_state["bt_trades"]=combined
@@ -96,7 +113,7 @@ with tab_backtest:
             st.session_state["bt_period"]=f"{start_date} to {end_date}"
             st.session_state["bt_strategy_version"]=STRATEGY_VERSION
     if "bt_trades" in st.session_state:
-        st.info(f"Results: {st.session_state.get('bt_period', 'unknown period')} · Strategy {st.session_state.get('bt_strategy_version', 'unknown')} · Stock risk ₹2,000 · Prior-day close + today-open filter enabled.")
+        st.info(f"Results: {st.session_state.get('bt_period', 'unknown period')} · Strategy {st.session_state.get('bt_strategy_version', 'unknown')} · Stock risk ₹2,000 · Prior-day close + today-open filter enabled; stock trades aligned with the same completed NIFTY 30-minute candle.")
         trades=st.session_state["bt_trades"]
         if trades.empty:
             st.warning("No trades were generated. Check data errors, date range, and watchlist symbols.")
