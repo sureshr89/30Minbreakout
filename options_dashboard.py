@@ -134,13 +134,21 @@ def analyse_chain(df, spot, spot_candles):
     vol = d["volume"].clip(lower=0)
     vwap = float((((d["high"] + d["low"] + d["close"]) / 3) * vol).sum() / vol.sum()) if vol.sum() > 0 else None
 
-    # Exclude the currently forming 5-minute candle. Only completed bars can trigger.
-    bars_all = d.resample("5min").agg({
-        "open": "first", "high": "max", "low": "min",
-        "close": "last", "volume": "sum"
-    }).dropna(subset=["open", "high", "low", "close"])
-    bars = bars_all.iloc[:-1].copy() if len(bars_all) else bars_all.copy()
+    # Keep only 5-minute buckets whose full 5-minute interval has elapsed.
+    # Blindly dropping the last bucket loses a valid completed bar at exact boundaries.
+    if len(bars_all):
+        idx_tz = bars_all.index.tz
+        now = pd.Timestamp.now(tz=idx_tz) if idx_tz is not None else pd.Timestamp.now()
+        bars = bars_all.loc[(bars_all.index + pd.Timedelta(minutes=5)) <= now].copy()
+    else:
+        bars = bars_all.copy()
     completed_count = len(bars)
+    last_candle_age_seconds = None
+    if len(d):
+        latest_ts = d.index[-1]
+        now_for_data = pd.Timestamp.now(tz=latest_ts.tz) if latest_ts.tz is not None else pd.Timestamp.now()
+        last_candle_age_seconds = max(0.0, (now_for_data - latest_ts).total_seconds())
+    data_fresh = last_candle_age_seconds is not None and last_candle_age_seconds <= 180
     latest_close = float(bars["close"].iloc[-1]) if completed_count else None
     ema_fast = float(bars["close"].ewm(span=9, adjust=False).mean().iloc[-1]) if completed_count >= 12 else None
     ema_slow = float(bars["close"].ewm(span=21, adjust=False).mean().iloc[-1]) if completed_count >= 25 else None
@@ -172,7 +180,7 @@ def analyse_chain(df, spot, spot_candles):
         current_volume = float(bars["volume"].iloc[-1])
         if baseline > 0:
             volume_ratio = current_volume / baseline
-            volume_ok = volume_ratio >= 1.25
+            volume_ok = volume_ratio >= 1.50
 
     price_up = completed_count >= 2 and float(bars["close"].iloc[-1]) > float(bars["close"].iloc[-2])
     price_down = completed_count >= 2 and float(bars["close"].iloc[-1]) < float(bars["close"].iloc[-2])
@@ -186,7 +194,10 @@ def analyse_chain(df, spot, spot_candles):
         "Mixed price/OI positioning. Dhan previous_oi is a previous-session reference, not live intraday OI history."
     )
 
-    enough = completed_count >= 25 and atr is not None and vwap is not None and pcr is not None
+    # Require adequate history, fresh spot candles, and usable previous-session OI fields.
+    oi_reference_available = bool((x["CE Prev OI"] > 0).any() and (x["PE Prev OI"] > 0).any())
+    enough = (completed_count >= 25 and atr is not None and vwap is not None
+              and pcr is not None and data_fresh and oi_reference_available)
     bull = {
         "above VWAP": latest_close is not None and vwap is not None and latest_close > vwap,
         "5m EMA trend up": ema_fast is not None and ema_slow is not None and ema_fast > ema_slow,
@@ -225,7 +236,7 @@ def analyse_chain(df, spot, spot_candles):
         if not enough:
             why = f"WAIT: need 25 completed 5-minute candles and valid ATR/VWAP/PCR (currently {completed_count}/25)."
         else:
-            why = f"WAIT: strict confirmation not met (bull {bs}/6, bear {rs}/6); requires two completed closes beyond the range and 1.25x volume."
+            why = f"WAIT: strict confirmation not met (bull {bs}/6, bear {rs}/6); requires two completed closes beyond the range and 1.50x volume."
     trend = "BULLISH" if ema_fast is not None and ema_slow is not None and ema_fast > ema_slow else "BEARISH" if ema_fast is not None and ema_slow is not None and ema_fast < ema_slow else "SIDEWAYS / INSUFFICIENT DATA"
 
     # Watch levels are displayed separately and never promoted to active signals.
@@ -241,7 +252,7 @@ def analyse_chain(df, spot, spot_candles):
         "entry_level": entry, "stop_level": stop, "target1_level": t1, "target2_level": t2,
         "bull_score": bs, "bear_score": rs, "trend": trend, "recent_high": recent_high,
         "recent_low": recent_low, "atr": atr, "completed_5m_bars": completed_count,
-        "volume_ratio": volume_ratio, "bull_checks": bull, "bear_checks": bear
+        "volume_ratio": volume_ratio, "data_fresh": data_fresh, "last_candle_age_seconds": last_candle_age_seconds,\n        "oi_reference_available": oi_reference_available, "bull_checks": bull, "bear_checks": bear
     }
 
 def select_option_contract(chain, signal, spot):
