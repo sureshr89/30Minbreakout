@@ -19,9 +19,9 @@ st.caption("DHANHQ · NSE STOCK & INDEX SCANNER · SIGNAL ONLY — NO ORDERS")
 with st.sidebar:
     st.header("Strategy settings")
     vol_mult = st.number_input("Volume multiple",1.0,5.0,1.5,0.1)
-    risk_cap = st.number_input("Maximum stock risk ₹",100,1000,1000,100)
+    risk_cap = st.number_input("Maximum stock risk ₹",100,2000,2000,100)
     refresh = st.selectbox("Scan refresh (seconds)",[30,60,120],index=1)
-    st.caption("30m O/C above/below EMA9 + session VWAP · 5m close breakout · 5m swing SL · 2R")
+    st.caption("30m O/C above/below EMA9 + session VWAP; 30m close above/below prior close and day open · 5m close breakout · swing SL · 2R")
     st_autorefresh(interval=int(refresh) * 1000, key="breakout_auto_refresh")
 
 from universe import build_default_watchlist
@@ -100,7 +100,7 @@ with tab_backtest:
             a.metric("Trades",len(trades)); b.metric("Win rate",f"{wins/len(trades)*100:.1f}%")
             c.metric("Stocks net P&L",f"₹{stock_net:,.2f}")
             d.metric("Indices net points",f"{index_points:,.2f}")
-            st.caption("Stock P&L is estimated in rupees using the ₹1,000 risk-based quantity. Index results are shown in index points (one index unit); they are not converted to rupees or treated as option trades.")
+            st.caption("Stock P&L is estimated in rupees using the ₹2,000 maximum risk-based quantity. Index results are shown in index points (one index unit); they are not converted to rupees or treated as option trades.")
             st.subheader("Performance by symbol")
             summary=trades.groupby(["kind","symbol","pnl_unit"]).agg(trades=("symbol","count"),win_rate=("net_pnl",lambda x:(x>0).mean()*100),net_result=("net_pnl","sum"),avg_R=("r_multiple","mean")).reset_index()
             st.dataframe(summary,use_container_width=True,hide_index=True)
