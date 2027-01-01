@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
 import pandas as pd
 
 @dataclass
@@ -30,6 +29,7 @@ def resample_candles(minute_df):
 def last_swing(df, side):
     x = df.tail(40).reset_index(drop=True)
     found = []
+    # A pivot is usable only after two later 5m candles have closed.
     for i in range(2, len(x)-2):
         if side == "BUY":
             v = float(x.loc[i,"low"])
@@ -41,12 +41,22 @@ def last_swing(df, side):
                 found.append(v)
     return found[-1] if found else None
 
+def _indicators(thirty):
+    x = thirty.copy()
+    x["ema9"] = x["close"].ewm(span=9, adjust=False, min_periods=9).mean()
+    typical = (x["high"] + x["low"] + x["close"]) / 3.0
+    session = x.index.date
+    pv = typical * x["volume"]
+    x["vwap"] = pv.groupby(session).cumsum() / x["volume"].groupby(session).cumsum().replace(0, float("nan"))
+    return x
+
 def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multiple=1.5, now=None):
     now = now or datetime.now().astimezone()
     five, thirty = resample_candles(minute_df)
     five = five[five.index + pd.Timedelta(minutes=5) <= pd.Timestamp(now)]
+    thirty = _indicators(thirty)
     thirty = thirty[thirty.index + pd.Timedelta(minutes=30) <= pd.Timestamp(now)]
-    if len(five) < 22 or len(thirty) < 2:
+    if len(five) < 22 or len(thirty) < 10:
         return None
     cur = five.iloc[-1]
     t = five.index[-1]
@@ -58,11 +68,12 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multi
     ratio = float(cur["volume"] / avg) if avg > 0 else 0
     if ratio < volume_multiple:
         return None
-    prev_close = float(five.iloc[-2]["close"])
-    close = float(cur["close"])
-    if close > float(ref["high"]) and prev_close <= float(ref["high"]):
+    prev_close, close = float(five.iloc[-2]["close"]), float(cur["close"])
+    above = ref["open"] > ref["ema9"] and ref["close"] > ref["ema9"] and ref["open"] > ref["vwap"] and ref["close"] > ref["vwap"]
+    below = ref["open"] < ref["ema9"] and ref["close"] < ref["ema9"] and ref["open"] < ref["vwap"] and ref["close"] < ref["vwap"]
+    if above and close > float(ref["high"]) and prev_close <= float(ref["high"]):
         side = "BUY"
-    elif close < float(ref["low"]) and prev_close >= float(ref["low"]):
+    elif below and close < float(ref["low"]) and prev_close >= float(ref["low"]):
         side = "SELL"
     else:
         return None
@@ -77,7 +88,9 @@ def make_signal(symbol, kind, minute_df, lot_size=1, risk_cap=1000, volume_multi
         return None
     risk = qty * risk_points
     target = close + 2*risk_points if side == "BUY" else close - 2*risk_points
+    candle_close_time = t + pd.Timedelta(minutes=5)
     return Signal(symbol, kind.upper(), side, round(close,2), round(sl,2), round(target,2),
                   qty, round(risk,2), round(float(ref["high"]),2), round(float(ref["low"]),2),
-                  round(ratio,2), now, now + timedelta(minutes=5),
-                  "5m close broke the last completed 30m range with relative volume confirmation")
+                  round(ratio,2), candle_close_time.to_pydatetime(),
+                  (candle_close_time + pd.Timedelta(minutes=5)).to_pydatetime(),
+                  "30m open/close above (BUY) or below (SELL) EMA9 and session VWAP; 5m close breakout with volume confirmation")
