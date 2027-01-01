@@ -274,26 +274,172 @@ if opt:
         f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
         unsafe_allow_html=True)
     if bullish or bearish or neutral:
-        strategy_name = "IRON CONDOR" if neutral else ("BULL PUT CREDIT SPREAD" if bullish else "BEAR CALL CREDIT SPREAD")
-        if sell_legs and strategy_metrics:
-            st.markdown(f"**{strategy_name} · complete liquid-leg candidate**")
-            rows = []
-            for leg in sell_legs:
-                action = "SELL" if leg["role"] == "short" else "BUY"
-                quote = leg["bid"] if leg["role"] == "short" else leg["ask"]
-                depth = leg["bid_qty"] if leg["role"] == "short" else leg["ask_qty"]
-                rows.append({"Action": action, "Option": leg["side"], "Strike": leg["strike"], "Indicative quote ₹": quote, "Bid ₹": leg["bid"], "Ask ₹": leg["ask"], "Spread %": round(leg["spread_pct"], 2), "Executable-side depth": depth, "Volume": leg["volume"], "OI": leg["oi"], "Delta": round(leg["delta"], 3)})
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Net credit (points)", "{:.2f}".format(strategy_metrics["net_credit"]))
-            c2.metric("Max profit (points)", "{:.2f}".format(strategy_metrics["max_profit"]))
-            c3.metric("Approx. max loss (points)", "{:.2f}".format(strategy_metrics["max_loss"]))
-            if strategy_metrics["upper_be"] is not None: st.caption("Upper expiry breakeven (approx.): {:.2f}".format(strategy_metrics["upper_be"]))
-            if strategy_metrics["lower_be"] is not None: st.caption("Lower expiry breakeven (approx.): {:.2f}".format(strategy_metrics["lower_be"]))
-            st.caption("Short legs must be beyond the relevant OI wall, have 0.10–0.25 absolute delta, and pass bid-depth, volume, OI and maximum 2% spread checks. Protective legs must pass ask-depth and spread checks. Quotes are indicative and can change.")
-            st.warning("Figures are quote-based points per underlying unit before brokerage, taxes, slippage and lot multiplier. Profit is not guaranteed. Confirm quantities and all fills with your broker; baskets can partially execute.")
+        # Display the complete strategy menu for the active direction. Only strategies
+        # with fully validated live legs are eligible for ranking; others are explained.
+        strategy_menu = []
+        direction = "BULLISH" if bullish else ("BEARISH" if bearish else "NEUTRAL")
+
+        def find_long_leg(side, target_delta=0.50, min_delta=0.35, max_delta=0.70):
+            if chain_for_sell is None or chain_for_sell.empty:
+                return None
+            cols = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask",
+                    f"{side} Vol", f"{side} OI", f"{side} Ask Qty", f"{side} Delta"]
+            if any(c not in chain_for_sell.columns for c in cols):
+                return None
+            z = chain_for_sell[cols].copy()
+            for c in cols[1:]:
+                z[c] = pd.to_numeric(z[c], errors="coerce")
+            z = z.dropna(subset=cols)
+            z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
+                  & (z[f"{side} Ask"] >= z[f"{side} Bid"])
+                  & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
+                  & (z[f"{side} Ask Qty"] > 0)
+                  & (z[f"{side} Delta"].abs().between(min_delta, max_delta))]
+            if side == "CE":
+                z = z[z["Strike"] >= float(spot_for_sell)]
+            else:
+                z = z[z["Strike"] <= float(spot_for_sell)]
+            if z.empty:
+                return None
+            z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / ((z[f"{side} Ask"] + z[f"{side} Bid"]) / 2)
+            z = z[z["spread_pct"] <= 0.02]
+            if z.empty:
+                return None
+            z["_delta_distance"] = (z[f"{side} Delta"].abs() - target_delta).abs()
+            z["_atm_distance"] = (z["Strike"] - float(spot_for_sell)).abs()
+            r = z.sort_values(["_delta_distance", "spread_pct", f"{side} Ask Qty", f"{side} Vol"],
+                              ascending=[True, True, False, False]).iloc[0]
+            return {"side": side, "role": "long", "strike": float(r["Strike"]),
+                    "ltp": float(r[f"{side} LTP"]), "bid": float(r[f"{side} Bid"]),
+                    "ask": float(r[f"{side} Ask"]), "volume": int(r[f"{side} Vol"]),
+                    "oi": int(r[f"{side} OI"]), "bid_qty": 0,
+                    "ask_qty": int(r[f"{side} Ask Qty"]),
+                    "delta": float(r[f"{side} Delta"]),
+                    "spread_pct": float(r["spread_pct"] * 100)}
+
+        def debit_spread_metrics(long_leg, short_leg):
+            if not long_leg or not short_leg or long_leg["side"] != short_leg["side"]:
+                return None
+            if long_leg["side"] == "CE" and short_leg["strike"] <= long_leg["strike"]:
+                return None
+            if long_leg["side"] == "PE" and short_leg["strike"] >= long_leg["strike"]:
+                return None
+            debit = long_leg["ask"] - short_leg["bid"]
+            width = abs(long_leg["strike"] - short_leg["strike"])
+            if debit <= 0 or debit >= width:
+                return None
+            return {"net_debit": debit, "max_profit": width - debit,
+                    "max_loss": debit, "breakeven": long_leg["strike"] + debit if long_leg["side"] == "CE" else long_leg["strike"] - debit}
+
+        def add_strategy(name, legs, metrics, reason, kind):
+            if legs and metrics:
+                strategy_menu.append({"name": name, "legs": legs, "metrics": metrics,
+                                      "reason": reason, "kind": kind})
+
+        if bullish:
+            short = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+            hedge = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short["strike"]) if short else None
+            credit_legs = [short, hedge] if short and hedge else []
+            credit_metrics = build_credit_strategy(credit_legs) if credit_legs else None
+            add_strategy("Bull Put Credit Spread", credit_legs, credit_metrics,
+                         "Defined-risk bullish credit strategy; short put is below the support OI wall and passed delta, spread, volume, OI and bid-depth checks.", "credit")
+            long = find_long_leg("CE")
+            if long:
+                add_strategy("Buy Call (CE)", [long],
+                             {"net_debit": long["ask"], "max_profit": None, "max_loss": long["ask"],
+                              "breakeven": long["strike"] + long["ask"]},
+                             "Directional upside exposure; loss is limited to premium, but time decay and volatility can erode value.", "long")
+            long = find_long_leg("CE")
+            short_call = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")
+            debit_metrics = debit_spread_metrics(long, short_call)
+            add_strategy("Bull Call Debit Spread", [long, short_call] if long and short_call else [], debit_metrics,
+                         "Defined-risk bullish debit spread; requires both a liquid long call and a farther-OTM short call.", "debit")
+        elif bearish:
+            short = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+            hedge = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short["strike"]) if short else None
+            credit_legs = [short, hedge] if short and hedge else []
+            credit_metrics = build_credit_strategy(credit_legs) if credit_legs else None
+            add_strategy("Bear Call Credit Spread", credit_legs, credit_metrics,
+                         "Defined-risk bearish credit strategy; short call is above the resistance OI wall and passed delta, spread, volume, OI and bid-depth checks.", "credit")
+            long = find_long_leg("PE")
+            if long:
+                add_strategy("Buy Put (PE)", [long],
+                             {"net_debit": long["ask"], "max_profit": long["strike"] - long["ask"],
+                              "max_loss": long["ask"], "breakeven": long["strike"] - long["ask"]},
+                             "Directional downside exposure; loss is limited to premium, with time-decay and volatility risk.", "long")
+            long = find_long_leg("PE")
+            short_put = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short")
+            debit_metrics = debit_spread_metrics(long, short_put)
+            add_strategy("Bear Put Debit Spread", [long, short_put] if long and short_put else [], debit_metrics,
+                         "Defined-risk bearish debit spread; requires a liquid long put and a farther-OTM short put.", "debit")
+        elif neutral:
+            short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+            short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+            hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
+            hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
+            condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
+            condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
+            add_strategy("Iron Condor", condor_legs, condor_metrics,
+                         "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
+            # Iron butterfly requires ATM short straddle plus protective wings. Do not
+            # fabricate it if the ATM short legs or both wings fail liquidity checks.
+            atm_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")
+            atm_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short")
+            fly_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=atm_ce["strike"]) if atm_ce else None
+            fly_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=atm_pe["strike"]) if atm_pe else None
+            fly_legs = [atm_ce, fly_ce, atm_pe, fly_pe] if all([atm_ce, fly_ce, atm_pe, fly_pe]) else []
+            fly_metrics = build_credit_strategy(fly_legs) if fly_legs else None
+            add_strategy("Iron Butterfly", fly_legs, fly_metrics,
+                         "Defined-risk premium-selling range strategy; requires liquid ATM shorts and protective wings on both sides.", "credit")
+
+        st.markdown("### ALL STRATEGIES FOR THE CONFIRMED MARKET DIRECTION")
+        st.caption(f"Direction: {direction}. Existing NIFTY signal and five-index filters are unchanged. Only strategies passing live leg checks are ranked.")
+        if strategy_menu:
+            # Best is the highest conservative max-profit/max-loss ratio among
+            # eligible defined-risk candidates; tie-break on tighter aggregate spreads.
+            def strategy_score(item):
+                m = item["metrics"]
+                if item["kind"] == "long":
+                    return (0.0, -sum(x["spread_pct"] for x in item["legs"]))
+                reward = m.get("max_profit")
+                risk = m.get("max_loss")
+                ratio = (reward / risk) if reward is not None and risk and risk > 0 else 0.0
+                return (ratio, -sum(x["spread_pct"] for x in item["legs"]))
+            best = max(strategy_menu, key=strategy_score)
+            st.success(f"BEST ELIGIBLE STRATEGY: {best['name']}")
+            st.write("**Why this is best:** " + best["reason"])
+            st.caption("Ranking prioritises defined-risk reward-to-risk, then tighter combined bid-ask spreads. A long option is not ranked above a defined-risk spread by default because its payoff and time-decay profile differ.")
+            for item in strategy_menu:
+                with st.expander(("⭐ BEST — " if item is best else "") + item["name"], expanded=(item is best)):
+                    rows = []
+                    for leg in item["legs"]:
+                        action = "BUY" if leg["role"] == "long" or leg["role"] == "hedge" else "SELL"
+                        quote = leg["ask"] if action == "BUY" else leg["bid"]
+                        depth = leg["ask_qty"] if action == "BUY" else leg["bid_qty"]
+                        rows.append({"Action": action, "Option": leg["side"], "Strike": leg["strike"],
+                                     "Indicative quote ₹": quote, "Bid ₹": leg["bid"], "Ask ₹": leg["ask"],
+                                     "Spread %": round(leg["spread_pct"], 2),
+                                     "Executable-side depth": depth, "Volume": leg["volume"],
+                                     "OI": leg["oi"], "Delta": round(leg["delta"], 3) if leg["delta"] is not None else None})
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+                    m = item["metrics"]
+                    if item["kind"] == "credit":
+                        st.write(f"Net credit: **{m['net_credit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points**")
+                        if m.get("upper_be") is not None: st.write(f"Upper expiry breakeven: **{m['upper_be']:.2f}**")
+                        if m.get("lower_be") is not None: st.write(f"Lower expiry breakeven: **{m['lower_be']:.2f}**")
+                        st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. These are planning thresholds, not guaranteed stop fills.")
+                    elif item["kind"] == "debit":
+                        st.write(f"Net debit: **{m['net_debit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
+                        st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. Premium quotes can move quickly.")
+                    else:
+                        st.write(f"Entry premium: **{m['net_debit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
+                        if m.get("max_profit") is None: st.write("Maximum profit: **Unlimited in theory** (call); practical profit depends on remaining time and market movement.")
+                        else: st.write(f"Maximum profit: **{m['max_profit']:.2f} points**")
+                        st.caption("Indicative exit plan: consider taking profit near 50% of premium paid; review/exit if premium loss approaches 30–40%. These are illustrative risk controls, not guaranteed stop fills.")
+                    st.write("**Why it qualifies:** " + item["reason"])
+            st.warning("All amounts are option points per underlying unit before charges and lot multiplier. Quotes are indicative; legs may fill at different prices. Stop/target thresholds are planning rules, not live broker orders. Check lot size and execution with your broker.")
         else:
-            st.warning("NO TRADE — no complete strategy passed every leg liquidity, depth, delta and OI-wall check, or conservative net credit was not positive.")
+            st.warning("NO TRADE — none of the supported strategies passed every required live quote, liquidity, depth, OI and risk check. Do not force an entry.")
     pcr_value = opt.get("pcr")
     pcr_text = f"{pcr_value:.2f}" if pcr_value is not None else "Unavailable"
     st.caption(f'PCR {pcr_text} · CE OI {opt.get("ce_oi",0):,.0f} · PE OI {opt.get("pe_oi",0):,.0f} · Near-ATM CE OI reference change {opt.get("near_ce_change",0):+,.0f} · PE OI reference change {opt.get("near_pe_change",0):+,.0f} · Expiry {st.session_state.get("option_analysis_expiry","—")}')
