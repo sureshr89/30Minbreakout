@@ -342,7 +342,7 @@ with st.expander("More market data, charts and analysis", expanded=False):
         st.markdown("**Price + open-interest interpretation**")
         st.info(a["oi_read"])
         st.caption("The entry, structural stop-loss and next realistic support/resistance target are displayed above. No fixed risk-reward multiple is imposed.")
-        st.caption("The dashboard does not choose an option contract. Use the reference levels above and make your own CE/PE choice.")
+        st.caption("The dashboard only displays an indicative liquid CE/PE contract after a fresh confirmed spot-level crossing. It does not place orders or prescribe an option-premium stop.")
     
     with tab_price:
         st.subheader("NIFTY spot price action")
@@ -411,7 +411,7 @@ with st.expander("More market data, charts and analysis", expanded=False):
         - **Futures OI:** latest completed futures OI candle change is interpreted alongside futures price change when Dhan supplies OI history.
         - **Options OI:** nearby CE/PE concentration is displayed as resistance/support context only; it does not set triggers or targets. Dhan previous-session OI is never called live intraday buildup.
         """)
-        st.warning("This dashboard publishes reference levels only, not BUY/SELL or CE/PE recommendations. Levels require completed 5-minute candles and are capped to a nearby intraday range.")
+        st.warning("This dashboard publishes reference levels and an indicative contract shortlist only. It does not place orders. Levels require completed, fresh 5-minute candles and a suitable structural stop.")
         st.markdown("**Data limitations**")
         st.write("- Previous-session OHLC context is calculated from Dhan intraday candles; no Yahoo Finance data is used.")
         st.write("- Dhan option-chain fields and futures availability depend on your API entitlement and current response schema.")
@@ -438,7 +438,7 @@ if st.session_state.get("nifty360_new_alert", False):
             osc.connect(gain); gain.connect(ctx.destination);
             osc.start(ctx.currentTime + start); osc.stop(ctx.currentTime + start + duration + 0.03);
           };
-          ctx.resume().then(() => { play(880, 0, 0.18); play(1175, 0.23, 0.24); });
+          ctx.resume().then(() => { play(880, 0, 0.18); play(1046, 0.23, 0.18); play(1318, 0.46, 0.24); });
         } catch (e) {}
         </script>""", height=0)
         st.toast("NIFTY market levels refreshed.", icon="📈")
