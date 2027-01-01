@@ -26,6 +26,21 @@ def get_expiries(dhan, cfg):
         raise RuntimeError(f"Dhan returned no expiry dates. Response: {r}")
     return expiries
 
+
+def select_option_expiry(expiries, today=None):
+    """Use the current weekly expiry before expiry day; roll to the next on expiry day."""
+    if today is None:
+        today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    elif isinstance(today, str):
+        today = pd.Timestamp(today).date()
+    elif isinstance(today, pd.Timestamp):
+        today = today.date()
+    parsed = sorted({pd.Timestamp(str(item)[:10]).date() for item in (expiries or []) if item and not pd.isna(pd.to_datetime(str(item)[:10], errors="coerce"))})
+    eligible = [expiry for expiry in parsed if expiry > today]
+    if not eligible:
+        raise RuntimeError(f"No upcoming NIFTY option expiry after {today}.")
+    return eligible[0].isoformat()
+
 def get_chain(dhan, cfg, expiry):
     # Dhan documents a minimum 3-second interval for option-chain requests.
     # Retry once for transient provider failures, without hiding the raw response.
