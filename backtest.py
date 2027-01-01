@@ -90,6 +90,7 @@ def backtest_symbol(symbol: str, kind: str, minute: pd.DataFrame, volume_multipl
             target = entry + rr*risk_points if side == "BUY" else entry - rr*risk_points
             # Walk forward over subsequent 5m bars. Conservative: if SL and target touch in same bar, assume SL first.
             future = five.iloc[pos+1:]
+            future = future[future.index.date == ts.date()]
             exit_price = None
             exit_time = None
             outcome = "OPEN"
