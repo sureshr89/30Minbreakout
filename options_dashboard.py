@@ -316,7 +316,7 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     upper = [(i, v) for i, v in swing_highs if price < v <= price + max_gap]
     lower = [(i, v) for i, v in swing_lows if price - max_gap <= v < price]
 
-    # Add nearby previous-session and current-session reference prices to market structure.
+    # Session references are confirmation/context only; they never create triggers, stops or targets.
     refs = session_levels or {}
     def ref_value(name):
         try:
@@ -324,18 +324,6 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             return value if pd.notna(value) and value > 0 else None
         except (TypeError, ValueError):
             return None
-    resistance_refs = []
-    support_refs = []
-    for name in ("previous_high", "today_high", "today_open", "previous_close"):
-        value = ref_value(name)
-        if value is not None and price < value <= price + max_gap:
-            resistance_refs.append((value, name.replace("_", " ")))
-    for name in ("previous_low", "today_low", "today_open", "previous_close"):
-        value = ref_value(name)
-        if value is not None and price - max_gap <= value < price:
-            support_refs.append((value, name.replace("_", " ")))
-    upper.extend((-1, value) for value, _ in resistance_refs)
-    lower.extend((-1, value) for value, _ in support_refs)
     if not upper:
         v = float(bars["high"].tail(6).max())
         if price < v <= price + max_gap: upper = [(len(bars)-1, v)]
@@ -409,14 +397,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         swing_i, swing = min(upper, key=lambda item: item[1])
         buy_trigger = swing + max(0.05 * atr, 0.5)
         prior_lows = [v for i, v in swing_lows if i < swing_i and v < buy_trigger]
-        prior_lows += [v for name in ("today_low", "previous_low", "today_open", "previous_close") if (v := ref_value(name)) is not None and v < buy_trigger and v >= price - max_gap]
         structural_low = max(prior_lows[-3:]) if prior_lows else float(bars["low"].tail(5).min())
         buy_stop = structural_low - max(0.03 * atr, 0.5)
         buy_risk = buy_trigger - buy_stop
         targets = [v for _, v in swing_highs if v > buy_trigger]
-        targets += [v for name in ("previous_high", "today_high") if (v := ref_value(name)) is not None and v > buy_trigger]
-        if result["ce_oi_wall"] is not None and result["ce_oi_wall"] > buy_trigger:
-            targets.append(result["ce_oi_wall"])
         # A nearby OI wall is not automatically a usable target. Require enough
         # room to cover at least the structural risk and a meaningful fraction of ATR.
         min_buy_room = max(0.75 * atr, buy_risk) if buy_risk > 0 else 0.75 * atr
@@ -430,7 +414,7 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             result.update({"buy_above": buy_trigger, "buy_sl": buy_stop, "buy_target": buy_target})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["buy_reason"] = ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + f"; volume {vr:.2f}x" if vr is not None else ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + "; volume baseline unavailable"
-            result["buy_reason"] += f"; {oi_text}; target is next swing/CE OI resistance."
+            result["buy_reason"] += f"; {oi_text}; target is next 5m swing high only."
         else:
             result["buy_reason"] = "BUY levels withheld: " + "; ".join(buy_blockers or ["confirmation incomplete"])
     else:
@@ -440,14 +424,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         swing_i, swing = max(lower, key=lambda item: item[1])
         sell_trigger = swing - max(0.05 * atr, 0.5)
         prior_highs = [v for i, v in swing_highs if i < swing_i and v > sell_trigger]
-        prior_highs += [v for name in ("today_high", "previous_high", "today_open", "previous_close") if (v := ref_value(name)) is not None and v > sell_trigger and v <= price + max_gap]
         structural_high = min(prior_highs[-3:]) if prior_highs else float(bars["high"].tail(5).max())
         sell_stop = structural_high + max(0.03 * atr, 0.5)
         sell_risk = sell_stop - sell_trigger
         targets = [v for _, v in swing_lows if v < sell_trigger]
-        targets += [v for name in ("previous_low", "today_low") if (v := ref_value(name)) is not None and v < sell_trigger]
-        if result["pe_oi_wall"] is not None and result["pe_oi_wall"] < sell_trigger:
-            targets.append(result["pe_oi_wall"])
         min_sell_room = max(0.75 * atr, sell_risk) if sell_risk > 0 else 0.75 * atr
         usable_targets = [v for v in targets if min_sell_room <= sell_trigger - v <= max_gap]
         sell_target = max(usable_targets) if usable_targets else None
@@ -459,7 +439,7 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
             result.update({"sell_below": sell_trigger, "sell_sl": sell_stop, "sell_target": sell_target})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["sell_reason"] = ("LH/LL structure present" if falling_structure else "LH/LL structure not confirmed") + (f"; volume {vr:.2f}x" if vr is not None else "; volume baseline unavailable")
-            result["sell_reason"] += f"; {oi_text}; target is next swing/PE OI support."
+            result["sell_reason"] += f"; {oi_text}; target is next 5m swing low only."
         else:
             result["sell_reason"] = "SELL levels withheld: " + "; ".join(sell_blockers or ["confirmation incomplete"])
     else:
@@ -468,7 +448,7 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     if result["buy_above"] is None and result["sell_below"] is None:
         result["reason"] = "No complete entry, structural stop and realistic nearby target on either side. See BUY/SELL checks below."
     else:
-        result["reason"] = "Levels use completed 5-minute swings, structural invalidation, volume participation and nearby option-OI walls. Futures OI is used as confirmation context only when Dhan supplies candle history."
+        result["reason"] = "Triggers, stops and targets use 5-minute swings only. Volume, futures OI, option OI and session references are confirmation/context only."
     return result
 
 def select_option_contract(chain, signal, spot):
