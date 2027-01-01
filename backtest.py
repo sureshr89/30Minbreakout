@@ -23,7 +23,10 @@ def resample_with_vwap(minute: pd.DataFrame):
     x["vwap_1m"] = add_session_vwap(x)
     agg = {"open":"first", "high":"max", "low":"min", "close":"last", "volume":"sum", "vwap_1m":"last"}
     five = x.resample("5min", origin="start_day", offset="15min", label="left", closed="left").agg(agg).dropna()
-    thirty = x.resample("30min", origin="start_day", offset="15min", label="left", closed="left").agg(agg).dropna()
+    thirty_agg = {"open":"first", "high":"max", "low":"min", "close":"last", "volume":"sum", "vwap_open":"first", "vwap_close":"last"}
+    x["vwap_open"] = x["vwap_1m"]
+    x["vwap_close"] = x["vwap_1m"]
+    thirty = x.resample("30min", origin="start_day", offset="15min", label="left", closed="left").agg(thirty_agg).dropna()
     thirty["ema9"] = thirty["close"].ewm(span=9, adjust=False, min_periods=9).mean()
     return five, thirty
 
@@ -52,11 +55,11 @@ def backtest_symbol(symbol: str, kind: str, minute: pd.DataFrame, volume_multipl
         ref_start = thirty.index[j]
         ref_end = ref_start + pd.Timedelta(minutes=30)
         ema = float(ref["ema9"])
-        vw = float(ref["vwap_1m"])
+        vw_open = float(ref["vwap_open"])\n        vw_close = float(ref["vwap_close"])
         if pd.isna(ema) or pd.isna(vw):
             continue
-        long_filter = float(ref["open"]) > ema and float(ref["close"]) > ema and float(ref["open"]) > vw and float(ref["close"]) > vw
-        short_filter = float(ref["open"]) < ema and float(ref["close"]) < ema and float(ref["open"]) < vw and float(ref["close"]) < vw
+        long_filter = float(ref["open"]) > ema and float(ref["close"]) > ema and float(ref["open"]) > vw_open and float(ref["close"]) > vw_close
+        short_filter = float(ref["open"]) < ema and float(ref["close"]) < ema and float(ref["open"]) < vw_open and float(ref["close"]) < vw_close
         if not (long_filter or short_filter):
             continue
         next_end = thirty.index[j+1] + pd.Timedelta(minutes=30) if j+1 < len(thirty) else pd.Timestamp.max.tz_localize("UTC")
@@ -137,6 +140,7 @@ def main():
     for row in watch.to_dict("records"):
         try:
             data = fetch_minutes(dhan, row, lookback_days=40)
+            data = data[(data.index >= pd.Timestamp("2026-12-01", tz="Asia/Kolkata")) & (data.index < pd.Timestamp("2027-01-01", tz="Asia/Kolkata"))]
             trades = backtest_symbol(str(row["symbol"]), str(row["kind"]), data,
                 volume_multiple=args.volume_multiple, rr=args.rr,
                 stock_risk=args.stock_risk, lot_size=int(row.get("lot_size", 1)))
