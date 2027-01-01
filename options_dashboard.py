@@ -280,6 +280,13 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         z = z[~z.index.duplicated(keep="last")]
         z = z[z.index.date == z.index[-1].date()]
         all_bars, _ = resample_candles(z)
+        # resample_candles intentionally aggregates OHLCV only; preserve the latest
+        # minute-level futures OI in each 5-minute bucket separately.
+        if "open_interest" in z and not all_bars.empty:
+            oi_5m = pd.to_numeric(z["open_interest"], errors="coerce").resample(
+                "5min", origin="start_day", offset="15min", label="left", closed="left"
+            ).last()
+            all_bars["open_interest"] = oi_5m.reindex(all_bars.index)
         if all_bars.empty:
             return all_bars
         tz0 = all_bars.index.tz
