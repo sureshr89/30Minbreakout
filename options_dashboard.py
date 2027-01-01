@@ -652,7 +652,7 @@ def select_option_contract(chain, signal, spot):
         "risk_note":"Indicative quote only. No premium stop or target is prescribed because option premiums can change sharply with volatility, time decay and spreads."}
 
 
-def resolve_near_future(symbol, exchange):
+def resolve_near_future(symbol, exchange, instrument_name="FUTIDX"):
     """Resolve the nearest unexpired NIFTY index future from Dhan's security master."""
     master = pd.read_csv("https://images.dhan.co/api-data/api-scrip-master.csv", low_memory=False)
     master.columns = master.columns.astype(str).str.strip()
@@ -662,7 +662,7 @@ def resolve_near_future(symbol, exchange):
         raise RuntimeError(f"Dhan scrip master is missing required columns: {sorted(missing)}")
     ex = master["SEM_EXM_EXCH_ID"].astype(str).str.upper().str.strip()
     inst = master["SEM_INSTRUMENT_NAME"].astype(str).str.upper().str.strip()
-    m = master[(ex == exchange.upper()) & (inst == "FUTIDX")].copy()
+    m = master[(ex == exchange.upper()) & (inst == instrument_name.upper())].copy()
     if "SEM_SEGMENT" in m.columns:
         m = m[m["SEM_SEGMENT"].astype(str).str.upper().str.strip() == "D"]
     # Prefer the canonical underlying symbol; fall back to the display/trading symbol.
@@ -678,8 +678,8 @@ def resolve_near_future(symbol, exchange):
         matched = matched | mask
     m = m[matched].copy()
     if m.empty:
-        counts = master[(ex == exchange.upper()) & (inst == "FUTIDX")].shape[0]
-        raise RuntimeError(f"No {symbol} FUTIDX rows found in Dhan master for {exchange} (FUTIDX rows checked: {counts}).")
+        counts = master[(ex == exchange.upper()) & (inst == instrument_name.upper())].shape[0]
+        raise RuntimeError(f"No {symbol} {instrument_name} rows found in Dhan master for {exchange} (FUTIDX rows checked: {counts}).")
     m["_expiry"] = pd.to_datetime(m["SEM_EXPIRY_DATE"], errors="coerce", dayfirst=True)
     today = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None).normalize()
     m = m[m["_expiry"].notna() & (m["_expiry"] >= today)].sort_values("_expiry")
@@ -690,7 +690,7 @@ def resolve_near_future(symbol, exchange):
         "symbol": str(z.get("SEM_TRADING_SYMBOL") or z.get("SEM_CUSTOM_SYMBOL") or symbol),
         "security_id": str(z["SEM_SMST_SECURITY_ID"]),
         "exchange_segment": "NSE_FNO" if exchange.upper() == "NSE" else "BSE_FNO",
-        "instrument_type": "FUTIDX", "kind": "INDEX",
+        "instrument_type": instrument_name.upper(), "kind": "INDEX" if instrument_name.upper() == "FUTIDX" else "STOCK",
         "lot_size": int(pd.to_numeric(z.get("SEM_LOT_UNITS", 1), errors="coerce") or 1)
     }
 
