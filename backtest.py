@@ -74,12 +74,14 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=1000,
             exit_reason = "EOD" if j < len(five) else "DATA_END"
         points = (exit_price-close) if side == "BUY" else (close-exit_price)
         gross = points * qty
-        net = gross - float(costs_per_trade)
+        is_index = str(kind).upper() == "INDEX"
+        applied_costs = 0.0 if is_index else float(costs_per_trade)
+        net = points if is_index else gross - applied_costs
         trades.append({"symbol":symbol,"kind":str(kind).upper(),"side":side,
             "entry_time":bar_end,"entry":close,"stop_loss":sl,"target":target,
             "exit_time":exit_time,"exit":exit_price,"exit_reason":exit_reason,
             "quantity":qty,"risk_points":risk_points,"volume_ratio":vol_ratio,
-            "pnl_points":points,"gross_pnl":gross,"costs":float(costs_per_trade),
-            "net_pnl":net,"r_multiple":points/risk_points})
+            "pnl_points":points,"gross_pnl":gross,"costs":applied_costs,
+            "net_pnl":net,"pnl_unit":"points" if is_index else "INR","r_multiple":points/risk_points})
         i = max(i+1, j+1)
     return pd.DataFrame(trades)
