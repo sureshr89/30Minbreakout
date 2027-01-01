@@ -105,9 +105,9 @@ def refresh_nifty():
             future_error = f"{type(fe).__name__}: {fe}"
         progress.progress(.78, text="Futures lookup complete")
         analysis = analyse_chain(chain, spot_value, spot_df)
-        analysis["spot_levels"] = calculate_intraday_levels(spot_df, spot_value, chain)
+        analysis["spot_levels"] = calculate_intraday_levels(spot_df, spot_value, chain, oi_candles=future_df, confirmation_candles=future_df)
         future_value = float(future_df["close"].iloc[-1]) if not future_df.empty else None
-        analysis["future_levels"] = calculate_intraday_levels(future_df, future_value, chain) if future_value is not None else None
+        analysis["future_levels"] = calculate_intraday_levels(future_df, future_value, chain, oi_candles=future_df, confirmation_candles=future_df) if future_value is not None else None
         analysis["futures_oi"] = (float(future_df["open_interest"].iloc[-1])
                                   if not future_df.empty and "open_interest" in future_df
                                   and pd.notna(future_df["open_interest"].iloc[-1]) else None)
@@ -196,16 +196,22 @@ def show_level_set(title, levels):
     cols[1].metric("Stop-loss", f'{levels["sell_sl"]:,.2f}' if levels.get("sell_sl") is not None else "—")
     cols[2].metric("Intraday target", f'{levels["sell_target"]:,.2f}' if levels.get("sell_target") is not None else "—")
     if levels.get("volume_ratio") is not None:
-        st.caption(f'5m ATR: {levels["atr"]:,.2f} · Latest 5m volume / prior average: {levels["volume_ratio"]:.2f}x')
+        st.caption(f'5m ATR: {levels["atr"]:,.2f} · Latest 5m futures volume / prior average: {levels["volume_ratio"]:.2f}x · {levels.get("volume_read", "Volume context unavailable")}')
     else:
         st.caption(f'5m ATR: {levels["atr"]:,.2f} · Volume baseline not ready')
+    if levels.get("futures_oi_read") and levels["futures_oi_read"] != "Unavailable":
+        st.caption("Futures OI: " + levels["futures_oi_read"])
+    reasons = [levels.get("buy_reason"), levels.get("sell_reason")]
+    for reason in reasons:
+        if reason:
+            st.caption(reason)
 show_level_set("NIFTY SPOT", spot_levels)
 with st.expander("Nearest NIFTY futures levels and OI", expanded=False):
     show_level_set("NIFTY FUTURES", future_levels or {})
     f_oi, f_change = st.columns(2)
     f_oi.metric("Futures open interest", f'{a["futures_oi"]:,.0f}' if a.get("futures_oi") is not None else "Not supplied by Dhan")
     f_change.metric("Latest candle OI change", f'{a["futures_oi_change"]:+,.0f}' if a.get("futures_oi_change") is not None else "Not available")
-st.caption("Option-chain CE/PE OI concentration and previous-session OI changes remain context only, not live intraday OI buildup. No option contract is selected and no orders are placed.")
+st.caption("Nearby CE OI walls are used as possible upside resistance/targets; nearby PE OI walls as possible downside support/targets. Previous-session option OI change is not treated as live intraday buildup. Futures OI candle changes are used when Dhan supplies them. No option contract is selected and no orders are placed.")
 
 m = st.columns(4)
 m[0].metric("NIFTY SPOT", f"{spot:,.2f}" if spot is not None else "—")
@@ -290,12 +296,13 @@ with tab_futures:
 with tab_method:
     st.subheader("What the engine checks")
     st.markdown("""
-    - **Price structure:** confirmed local swings from completed 5-minute candles determine nearby upper and lower triggers.
-    - **Intraday distance cap:** a trigger must be within 1.5 times 5-minute ATR and 0.35% of price; distant levels are suppressed.
-    - **Risk levels:** one structure-based stop and one capped intraday target are shown per side.
-    - **Volume:** completed 5-minute volume versus the prior 20-bar average is displayed as context.
-    - **Options OI:** CE/PE OI concentration and previous-session OI changes are context only, not live intraday buildup.
-    - **Futures OI:** requested with Dhan intraday candles; shown only if the response includes open_interest.
+    - **Price structure:** completed 5-minute swing highs/lows determine nearby triggers; recent HH/HL or LH/LL structure helps describe direction.
+    - **Intraday distance cap:** triggers and target references must remain within 1.5 times 5-minute ATR and 0.35% of price.
+    - **Stop-loss:** placed beyond the relevant prior swing low/high (structural invalidation), not at a fixed risk-reward multiple.
+    - **Target:** uses the next opposing swing or nearby CE/PE OI concentration wall; if no realistic target is visible inside the intraday range, that side is withheld.
+    - **Volume:** latest completed 5-minute futures volume is compared with its prior 20-bar average. Very light participation suppresses levels; stronger participation supports them.
+    - **Futures OI:** latest completed futures OI candle change is interpreted alongside futures price change when Dhan supplies OI history.
+    - **Options OI:** nearby CE OI concentration can act as upside resistance/target; nearby PE OI concentration can act as downside support/target. Dhan previous-session OI is never called live intraday buildup.
     """)
     st.warning("This dashboard publishes reference levels only, not BUY/SELL or CE/PE recommendations. Levels require completed 5-minute candles and are capped to a nearby intraday range.")
     st.markdown("**Data limitations**")
