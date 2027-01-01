@@ -47,7 +47,7 @@ st.title("📈 NIFTY SIGNAL PRO")
 st.caption("ONE INDEX. DEEPER ANALYSIS. SPOT · FUTURES · OPTIONS · OPEN INTEREST · PRICE ACTION · VOLUME")
 with st.sidebar:
     st.markdown("## Control room")
-    refresh = st.selectbox("Auto-refresh", [60, 90, 120, 180], index=0, format_func=lambda x: f"Every {x} seconds")
+    refresh = 60
     sound = st.checkbox("Sound on new confirmed trigger", value=True)
     test_sound = st.button("🔔 Test sound")
     st.divider()
@@ -109,6 +109,8 @@ st.markdown("""
 }
 .market-index-card { border:1px solid #344760; border-radius:13px; padding:13px 14px; min-height:132px; background:linear-gradient(145deg,#14243a,#101b2b); }
 .market-index-card.green { border-color:#22c55e; animation:marketGreenBlink 1.35s infinite; }
+.market-index-card.mixed { border-color:#eab308; box-shadow:0 0 12px rgba(234,179,8,.22); }
+.market-index-mixed { color:#eab308; font-size:.72rem; font-weight:800; }
 .market-index-name { color:#aebed2; font-size:.78rem; font-weight:750; letter-spacing:.07em; }
 .market-index-price { color:#f5f8ff; font-size:1.35rem; font-weight:850; margin:7px 0 5px; }
 .market-index-state { color:#22c55e; font-size:.72rem; font-weight:800; }
@@ -129,10 +131,16 @@ for col, label in zip(card_cols, ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", 
                 f'<div class="market-index-meta">{item["error"][:150]}</div></div>',
                 unsafe_allow_html=True)
         else:
-            green = bool(item.get("green"))
-            css = "green" if green else ""
-            state = "▲ ABOVE OPEN + PREVIOUS CLOSE" if green else "NOT ABOVE BOTH REFERENCES"
-            state_class = "market-index-state" if green else "market-index-neutral"
+            above_open = item["price"] > item["today_open"]
+            above_previous_close = item["price"] > item["previous_close"]
+            green = above_open and above_previous_close
+            mixed = above_open != above_previous_close
+            css = "green" if green else ("mixed" if mixed else "")
+            state = ("▲ ABOVE OPEN + PREVIOUS CLOSE" if green else
+                     "◆ MIXED — ABOVE ONE REFERENCE" if mixed else
+                     "BELOW BOTH REFERENCES")
+            state_class = ("market-index-state" if green else
+                           "market-index-mixed" if mixed else "market-index-neutral")
             st.markdown(
                 f'<div class="market-index-card {css}"><div class="market-index-name">{label}</div>'
                 f'<div class="market-index-price">{item["price"]:,.2f}</div>'
@@ -320,7 +328,7 @@ def refresh_nifty():
     finally:
         progress.empty()
 
-if st.button("↻ Refresh NIFTY data now", type="primary") or st.session_state.nifty360_result is None or time.time()-st.session_state.get("nifty360_last_refresh",0)>=refresh:
+if st.session_state.nifty360_result is None or time.time()-st.session_state.get("nifty360_last_refresh",0)>=refresh:
     refresh_nifty()
     st.session_state.nifty360_last_refresh = time.time()
 
