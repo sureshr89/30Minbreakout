@@ -135,3 +135,46 @@ def scan_nifty50(dhan):
         frame["_rank"] = frame.apply(lambda x: (2 if x["Signal"] != "WAIT" else 0) + (min(float(x["5m volume x"] or 0), 5) / 10), axis=1)
         frame = frame.sort_values(["_rank", "Stock"], ascending=[False, True]).drop(columns="_rank")
     return frame, errors
+
+
+def scan_open_close_breadth(dhan):
+    """Split NIFTY 50 NSE cash stocks by live price vs today's open and prior close."""
+    rows, missing = _equity_rows()
+    bullish, bearish, errors = [], [], []
+    for symbol in NIFTY50:
+        row = rows.get(symbol)
+        if row is None:
+            errors.append(f"{symbol}: not found in Dhan NSE equity master")
+            continue
+        try:
+            candles = fetch_minutes(dhan, row, lookback_days=7)
+            if candles.empty:
+                raise RuntimeError("No OHLCV candles")
+            today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+            today_candles = candles[candles.index.date == today]
+            prior_candles = candles[candles.index.date < today]
+            if today_candles.empty or prior_candles.empty:
+                raise RuntimeError("Today's or previous trading day's candles unavailable")
+            previous_close = float(prior_candles.groupby(prior_candles.index.date).tail(1)["close"].iloc[-1])
+            day_open = float(today_candles["open"].iloc[0])
+            latest = today_candles.iloc[-1]
+            price = float(latest["close"])
+            record = {
+                "Stock": symbol,
+                "LTP": round(price, 2),
+                "Open": round(day_open, 2),
+                "High": round(float(today_candles["high"].max()), 2),
+                "Low": round(float(today_candles["low"].min()), 2),
+                "Prev Close": round(previous_close, 2),
+                "Volume": int(today_candles["volume"].sum()),
+            }
+            if price > day_open and price > previous_close:
+                bullish.append(record)
+            elif price < day_open and price < previous_close:
+                bearish.append(record)
+        except Exception as exc:
+            errors.append(f"{symbol}: {type(exc).__name__}: {exc}")
+    columns = ["Stock", "LTP", "Open", "High", "Low", "Prev Close", "Volume"]
+    return (pd.DataFrame(bullish, columns=columns).sort_values("Stock").reset_index(drop=True),
+            pd.DataFrame(bearish, columns=columns).sort_values("Stock").reset_index(drop=True),
+            errors)
