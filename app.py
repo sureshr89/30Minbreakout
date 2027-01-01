@@ -248,6 +248,17 @@ basis_pct = basis/spot*100 if basis is not None and spot else None
 
 spot_levels = a.get("spot_levels") or {}
 future_levels = a.get("future_levels") or {}
+s5 = spot_levels.get("structure_5m", "Mixed")
+s15 = spot_levels.get("structure_15m", "15m confirmation unavailable")
+alignment = a.get("spot_futures_alignment", "Alignment unavailable")
+if s5 == "Rising" and s15 == "15m rising structure" and alignment == "Aligned upward":
+    market_direction = "BULLISH"
+elif s5 == "Falling" and s15 == "15m falling structure" and alignment == "Aligned downward":
+    market_direction = "BEARISH"
+else:
+    market_direction = "NEUTRAL"
+st.markdown("### NIFTY MARKET DIRECTION")
+st.subheader(market_direction)
 st.markdown("### NIFTY intraday reference levels")
 st.caption("5-minute swings set the levels. 15-minute structure, spot/futures alignment, volume, futures OI, options OI and PDH/PDL/open/high/low are confirmation or warning checks. A trigger is confirmed only after a completed 5-minute candle closes beyond it. Choose CE or PE yourself.")
 def show_level_set(title, levels):
