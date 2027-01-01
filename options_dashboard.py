@@ -274,7 +274,7 @@ def analyse_chain(df, spot, spot_candles):
     }
 
 
-def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=None, confirmation_candles=None, session_levels=None):
+def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=None, confirmation_candles=None, session_levels=None, volume_candles=None, max_stop_atr=1.5):
     """Build intraday levels from completed swings, volume, futures OI and option OI walls.
 
     Option-chain previous_oi is a prior-session reference, never treated as live intraday OI.
@@ -311,6 +311,14 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     bars = completed_bars(candles)
     if len(bars) < 12:
         empty["reason"] = f"Need 12 completed 5-minute candles; have {len(bars)}."
+        return empty
+    latest_minute = candles.index.max()
+    now_minute = pd.Timestamp.now(tz=latest_minute.tz) if latest_minute.tz is not None else pd.Timestamp.now()
+    candle_age = max(0.0, (now_minute - latest_minute).total_seconds())
+    if candle_age > 240:
+        empty["reason"] = f"Market candle data is stale ({candle_age:.0f}s old); signals are suppressed until fresh data arrives."
+        empty["data_fresh"] = False
+        empty["last_candle_age_seconds"] = candle_age
         return empty
     pc = bars["close"].shift(1)
     tr = pd.concat([bars["high"]-bars["low"], (bars["high"]-pc).abs(),
@@ -350,8 +358,9 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     result["atr"] = atr
 
     # Prefer futures traded volume for confirmation when available; otherwise use this instrument.
-    vol_bars = completed_bars(confirmation_candles) if confirmation_candles is not None else pd.DataFrame()
-    if vol_bars.empty:
+    vol_source = volume_candles if volume_candles is not None else confirmation_candles
+    vol_bars = completed_bars(vol_source) if vol_source is not None else pd.DataFrame()
+    if vol_bars.empty and volume_candles is None:
         vol_bars = bars
     if len(vol_bars) >= 21:
         baseline = float(vol_bars["volume"].iloc[-21:-1].mean())
@@ -423,9 +432,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         buy_target = min(usable_targets) if usable_targets else None
         buy_blockers = []
         if buy_risk <= 0: buy_blockers.append("structural stop is not valid")
+        if buy_risk > max_stop_atr * atr: buy_blockers.append(f"structural stop is too wide ({buy_risk:.2f} points; maximum {max_stop_atr:.2f} ATR)")
         if buy_target is None: buy_blockers.append(f"next upside level is too close or too far; need at least {min_buy_room:.2f} points of room")
         if not vol_support: buy_blockers.append("latest volume is below 0.80x its 20-bar average")
-        if buy_risk > 0 and vol_support:
+        if buy_risk > 0 and buy_risk <= max_stop_atr * atr and vol_support:
             result.update({"buy_above": buy_trigger, "buy_sl": buy_stop, "buy_target": buy_target})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["buy_reason"] = ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + f"; volume {vr:.2f}x" if vr is not None else ("HH/HL structure present" if rising_structure else "HH/HL structure not confirmed") + "; volume baseline unavailable"
@@ -450,9 +460,10 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
         sell_target = max(usable_targets) if usable_targets else None
         sell_blockers = []
         if sell_risk <= 0: sell_blockers.append("structural stop is not valid")
+        if sell_risk > max_stop_atr * atr: sell_blockers.append(f"structural stop is too wide ({sell_risk:.2f} points; maximum {max_stop_atr:.2f} ATR)")
         if sell_target is None: sell_blockers.append(f"next downside level is too close or too far; need at least {min_sell_room:.2f} points of room")
         if not vol_support: sell_blockers.append("latest volume is below 0.80x its 20-bar average")
-        if sell_risk > 0 and vol_support:
+        if sell_risk > 0 and sell_risk <= max_stop_atr * atr and vol_support:
             result.update({"sell_below": sell_trigger, "sell_sl": sell_stop, "sell_target": sell_target})
             oi_text = oi_read if oi_read != "Unavailable" else "futures OI history unavailable"
             result["sell_reason"] = ("LH/LL structure present" if falling_structure else "LH/LL structure not confirmed") + (f"; volume {vr:.2f}x" if vr is not None else "; volume baseline unavailable")
@@ -496,14 +507,14 @@ def calculate_intraday_levels(candles, reference_price, chain=None, oi_candles=N
     result["buy_state"] = "WAITING"
     result["sell_state"] = "WAITING"
     if buy_level is not None:
-        if last_close >= buy_level:
+        if prior_close < buy_level <= last_close:
             result["buy_state"] = "TRIGGERED"
-        elif abs(price - buy_level) <= near_distance:
+        elif last_close < buy_level and abs(price - buy_level) <= near_distance:
             result["buy_state"] = "APPROACHING"
     if sell_level is not None:
-        if last_close <= sell_level:
+        if prior_close > sell_level >= last_close:
             result["sell_state"] = "TRIGGERED"
-        elif abs(price - sell_level) <= near_distance:
+        elif last_close > sell_level and abs(price - sell_level) <= near_distance:
             result["sell_state"] = "APPROACHING"
     result["buy_confirmations"] = {
         "15m": result["structure_15m"],
@@ -541,7 +552,7 @@ def select_option_contract(chain, signal, spot):
     if rows.empty:
         return {"status":"unavailable", "reason":"No valid live bid/ask quotes."}
     rows["spread_pct"]=(rows[f"{side} Ask"]-rows[f"{side} Bid"])/((rows[f"{side} Ask"]+rows[f"{side} Bid"])/2)
-    rows=rows[(rows["spread_pct"]<=0.03)&(rows[f"{side} Vol"]>0)&(rows[f"{side} OI"]>0)]
+    rows=rows[(rows["spread_pct"]<=0.03)&(rows[f"{side} Vol"].fillna(0)>0)&(rows[f"{side} OI"].fillna(0)>0)]
     if rows.empty:
         return {"status":"unavailable", "reason":"No contract passed the spread (3%), volume and OI liquidity checks."}
     delta_col=f"{side} Delta"
@@ -561,9 +572,8 @@ def select_option_contract(chain, signal, spot):
         "ltp":ltp,"bid":bid,"ask":ask,"spread_pct":float(chosen["spread_pct"])*100,
         "volume":int(chosen[f"{side} Vol"]),"oi":int(chosen[f"{side} OI"]),
         "delta":float(chosen[delta_col]) if delta_col in chosen and pd.notna(chosen[delta_col]) else None,
-        "entry_premium":entry,"stop_premium":round(entry*0.80,2),
-        "target1_premium":round(entry*1.20,2),"target2_premium":round(entry*1.40,2),
-        "risk_note":"Indicative only: entry at ask, 20% premium stop, +20%/+40% targets. Actual fills, slippage and option volatility can differ."}
+        "entry_premium":entry,
+        "risk_note":"Indicative quote only. No premium stop or target is prescribed because option premiums can change sharply with volatility, time decay and spreads."}
 
 
 def resolve_near_future(symbol, exchange):
