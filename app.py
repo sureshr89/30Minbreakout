@@ -152,57 +152,55 @@ if (analysis_due or manual_refresh) and (
         st.session_state.option_analysis_at = time.time()
 
 def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None, oi_wall=None):
-    """Select one independently liquid OTM option leg; never return a partial strategy."""
-    required = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask", f"{side} Vol", f"{side} OI"]
-    if chain is None or any(col not in chain.columns for col in required) or spot is None:
-        return None
-    extra = [f"{side} Delta"] if f"{side} Delta" in chain.columns else []
-    z = chain[required + extra].copy()
-    for col in required[1:] + extra:
-        z[col] = pd.to_numeric(z[col], errors="coerce")
+    """Select a liquid option leg using executable-side depth, spread, volume, OI and delta."""
+    required = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask", f"{side} Vol", f"{side} OI", f"{side} Bid Qty", f"{side} Ask Qty"]
+    if chain is None or any(c not in chain.columns for c in required) or spot is None: return None
+    delta_col = f"{side} Delta"
+    z = chain[required + ([delta_col] if delta_col in chain.columns else [])].copy()
+    for c in required[1:] + ([delta_col] if delta_col in z.columns else []): z[c] = pd.to_numeric(z[c], errors="coerce")
     z = z.dropna(subset=required)
-    z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
-          & (z[f"{side} Ask"] >= z[f"{side} Bid"])
-          & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)]
-    mid = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
-    z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / mid.replace(0, pd.NA)
-    z = z[z["spread_pct"] <= 0.03]
+    z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0) & (z[f"{side} Ask"] >= z[f"{side} Bid"]) & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)]
+    z["mid"] = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
+    z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / z["mid"].replace(0, pd.NA)
+    z = z[z["spread_pct"] <= 0.02]
     if side == "PE":
         z = z[z["Strike"] < float(spot)]
-        if role == "short" and oi_wall is not None:
-            z = z[z["Strike"] < float(oi_wall)]
-        if role == "hedge" and beyond_strike is not None:
-            z = z[z["Strike"] < float(beyond_strike)]
+        if role == "short" and oi_wall is not None: z = z[z["Strike"] < float(oi_wall)]
+        if role == "hedge" and beyond_strike is not None: z = z[z["Strike"] < float(beyond_strike)]
     else:
         z = z[z["Strike"] > float(spot)]
-        if role == "short" and oi_wall is not None:
-            z = z[z["Strike"] > float(oi_wall)]
-        if role == "hedge" and beyond_strike is not None:
-            z = z[z["Strike"] > float(beyond_strike)]
-    if z.empty:
-        return None
-    delta_col = f"{side} Delta"
-    if role == "short" and delta_col in z.columns:
+        if role == "short" and oi_wall is not None: z = z[z["Strike"] > float(oi_wall)]
+        if role == "hedge" and beyond_strike is not None: z = z[z["Strike"] > float(beyond_strike)]
+    if z.empty: return None
+    depth_col = f"{side} Bid Qty" if role == "short" else f"{side} Ask Qty"
+    z = z[z[depth_col] > 0]
+    if z.empty: return None
+    if role == "short":
+        if delta_col not in z.columns: return None
         z["abs_delta"] = z[delta_col].abs()
-        preferred = z[z["abs_delta"].between(0.10, 0.30)]
-        if not preferred.empty:
-            z = preferred
-    if role == "hedge":
-        # Choose the nearest farther-OTM protective strike that independently passes liquidity.
-        z["_distance"] = (z["Strike"] - float(beyond_strike)).abs()
-        z = z.sort_values(["_distance", "spread_pct", f"{side} Vol", f"{side} OI"],
-                          ascending=[True, True, False, False])
+        z = z[z["abs_delta"].between(0.10, 0.25)]
+        if z.empty: return None
+        z = z.sort_values([depth_col, f"{side} Vol", f"{side} OI", "spread_pct"], ascending=[False, False, False, True])
     else:
-        # For short legs, favour participation (volume/OI) after enforcing the OI-wall
-        # boundary and tight-spread checks; do not simply pick the nearest ATM strike.
-        z = z.sort_values([f"{side} Vol", f"{side} OI", "spread_pct"],
-                          ascending=[False, False, True])
-    row = z.iloc[0]
-    return {"side": side, "role": role, "strike": float(row["Strike"]),
-            "ltp": float(row[f"{side} LTP"]), "bid": float(row[f"{side} Bid"]),
-            "ask": float(row[f"{side} Ask"]), "volume": int(row[f"{side} Vol"]),
-            "oi": int(row[f"{side} OI"]), "spread_pct": float(row["spread_pct"] * 100)}
+        z["_distance"] = (z["Strike"] - float(beyond_strike)).abs()
+        z = z.sort_values(["_distance", depth_col, f"{side} Vol", "spread_pct"], ascending=[True, False, False, True])
+    r = z.iloc[0]
+    return {"side": side, "role": role, "strike": float(r["Strike"]), "ltp": float(r[f"{side} LTP"]), "bid": float(r[f"{side} Bid"]), "ask": float(r[f"{side} Ask"]), "volume": int(r[f"{side} Vol"]), "oi": int(r[f"{side} OI"]), "bid_qty": int(r[f"{side} Bid Qty"]), "ask_qty": int(r[f"{side} Ask Qty"]), "delta": float(r[delta_col]) if delta_col in r and pd.notna(r[delta_col]) else None, "spread_pct": float(r["spread_pct"] * 100)}
 
+
+def build_credit_strategy(legs):
+    """Conservative quote-based credit and risk per underlying unit, before costs."""
+    if not legs or any(x is None for x in legs): return None
+    credit = sum(x["bid"] if x["role"] == "short" else -x["ask"] for x in legs)
+    widths = []
+    for side in ("CE", "PE"):
+        short = next((x for x in legs if x["side"] == side and x["role"] == "short"), None)
+        hedge = next((x for x in legs if x["side"] == side and x["role"] == "hedge"), None)
+        if short and hedge: widths.append(abs(short["strike"] - hedge["strike"]))
+    if credit <= 0 or not widths: return None
+    ce = next((x for x in legs if x["side"] == "CE" and x["role"] == "short"), None)
+    pe = next((x for x in legs if x["side"] == "PE" and x["role"] == "short"), None)
+    return {"net_credit": credit, "max_profit": credit, "max_loss": max(0.0, max(widths) - credit), "upper_be": ce["strike"] + credit if ce else None, "lower_be": pe["strike"] - credit if pe else None}
 
 opt = st.session_state.get("option_analysis")
 option_age_seconds = (time.time() - st.session_state.get("option_analysis_fetched_at", 0)) if opt else None
@@ -252,49 +250,50 @@ if opt:
     spot_for_sell = opt.get("spot")
     sell_legs = []
     if bullish:
-        sell_legs = [liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short")]
+        short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+        hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
+        candidate = [short_pe, hedge_pe]
+        sell_legs = candidate if all(candidate) else []
     elif bearish:
-        sell_legs = [liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short")]
+        short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+        hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
+        candidate = [short_ce, hedge_ce]
+        sell_legs = candidate if all(candidate) else []
     elif neutral:
-        # Build all four independently liquid legs; suppress the setup if any leg fails.
-        # Place short calls beyond the largest CE OI wall (resistance) and
-        # short puts beyond the largest PE OI wall (support), not near ATM.
-        short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short",
-                                     oi_wall=resistance_now)
-        short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short",
-                                     oi_wall=support_now)
-        hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge",
-                                     beyond_strike=short_ce["strike"]) if short_ce else None
-        hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge",
-                                     beyond_strike=short_pe["strike"]) if short_pe else None
-        iron_condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe]
-        sell_legs = iron_condor_legs if all(iron_condor_legs) else []
-    sell_legs = [leg for leg in sell_legs if leg is not None]
+        short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+        short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+        hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
+        hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
+        candidate = [short_ce, hedge_ce, short_pe, hedge_pe]
+        sell_legs = candidate if all(candidate) else []
+    strategy_metrics = build_credit_strategy(sell_legs) if sell_legs else None
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
         f'<div style="font-size:1.05rem;font-weight:850;color:{signal_color};margin:7px 0;">{signal_title}</div>'
         f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
         unsafe_allow_html=True)
-    if neutral:
-        if sell_legs:
-            st.markdown("**Four-leg liquid Iron Condor candidate — indicative quotes**")
+    if bullish or bearish or neutral:
+        strategy_name = "IRON CONDOR" if neutral else ("BULL PUT CREDIT SPREAD" if bullish else "BEAR CALL CREDIT SPREAD")
+        if sell_legs and strategy_metrics:
+            st.markdown(f"**{strategy_name} · complete liquid-leg candidate**")
+            rows = []
             for leg in sell_legs:
-                action = "BUY protective" if leg["role"] == "hedge" else "SELL"
-                indicative = leg["ask"] if leg["role"] == "hedge" else leg["bid"]
-                st.write(f'{action} {leg["side"]} {leg["strike"]:,.0f} · Indicative {("ask" if leg["role"] == "hedge" else "bid")} ₹{indicative:.2f} · LTP ₹{leg["ltp"]:.2f} · Bid ₹{leg["bid"]:.2f} / Ask ₹{leg["ask"]:.2f} · Spread {leg["spread_pct"]:.2f}% · Volume {leg["volume"]:,} · OI {leg["oi"]:,}')
-            st.caption("Short CE is selected beyond the highest-CE-OI resistance wall and short PE beyond the highest-PE-OI support wall, avoiding near-ATM shorts. Among eligible strikes, selection prioritises traded volume and OI, then tighter spread; short legs prefer 0.10–0.30 absolute delta when supplied. Each protective leg is farther OTM and must independently pass the liquidity checks. OI walls are positioning references, not guaranteed support/resistance. Recheck live quotes and quantities before submitting; fills are not guaranteed.")
-            st.warning("This is a four-leg candidate, not a broker execution guarantee. If any leg is missing or only partly filled, check actual filled quantities and manage the resulting exposure before placing anything else.")
+                action = "SELL" if leg["role"] == "short" else "BUY"
+                quote = leg["bid"] if leg["role"] == "short" else leg["ask"]
+                depth = leg["bid_qty"] if leg["role"] == "short" else leg["ask_qty"]
+                rows.append({"Action": action, "Option": leg["side"], "Strike": leg["strike"], "Indicative quote ₹": quote, "Bid ₹": leg["bid"], "Ask ₹": leg["ask"], "Spread %": round(leg["spread_pct"], 2), "Executable-side depth": depth, "Volume": leg["volume"], "OI": leg["oi"], "Delta": round(leg["delta"], 3)})
+            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Net credit (points)", "{:.2f}".format(strategy_metrics["net_credit"]))
+            c2.metric("Max profit (points)", "{:.2f}".format(strategy_metrics["max_profit"]))
+            c3.metric("Approx. max loss (points)", "{:.2f}".format(strategy_metrics["max_loss"]))
+            if strategy_metrics["upper_be"] is not None: st.caption("Upper expiry breakeven (approx.): {:.2f}".format(strategy_metrics["upper_be"]))
+            if strategy_metrics["lower_be"] is not None: st.caption("Lower expiry breakeven (approx.): {:.2f}".format(strategy_metrics["lower_be"]))
+            st.caption("Short legs must be beyond the relevant OI wall, have 0.10–0.25 absolute delta, and pass bid-depth, volume, OI and maximum 2% spread checks. Protective legs must pass ask-depth and spread checks. Quotes are indicative and can change.")
+            st.warning("Figures are quote-based points per underlying unit before brokerage, taxes, slippage and lot multiplier. Profit is not guaranteed. Confirm quantities and all fills with your broker; baskets can partially execute.")
         else:
-            st.warning("No complete four-leg Iron Condor passes the liquidity filter. At least one short or protective leg is unavailable; do not place a partial basket.")
-    if bullish or bearish:
-        if sell_legs:
-            st.markdown("**Liquid sell strike candidate(s) only**")
-            for leg in sell_legs:
-                st.write(f'{leg["side"]} {leg["strike"]:,.0f} · LTP ₹{leg["ltp"]:.2f} · Bid ₹{leg["bid"]:.2f} / Ask ₹{leg["ask"]:.2f} · Spread {leg["spread_pct"]:.2f}% · Volume {leg["volume"]:,} · OI {leg["oi"]:,}')
-            st.caption("Liquidity filter: live bid/ask available, positive volume and OI, bid-ask spread no wider than 3%; prefers 0.10–0.30 absolute delta when supplied. If no strike passes, no sell strike is shown. Recheck quotes before entry.")
-        else:
-            st.warning("No sell strike currently passes the liquidity filter. Do not force a trade.")
+            st.warning("NO TRADE — no complete strategy passed every leg liquidity, depth, delta and OI-wall check, or conservative net credit was not positive.")
     pcr_value = opt.get("pcr")
     pcr_text = f"{pcr_value:.2f}" if pcr_value is not None else "Unavailable"
     st.caption(f'PCR {pcr_text} · CE OI {opt.get("ce_oi",0):,.0f} · PE OI {opt.get("pe_oi",0):,.0f} · Near-ATM CE OI reference change {opt.get("near_ce_change",0):+,.0f} · PE OI reference change {opt.get("near_pe_change",0):+,.0f} · Expiry {st.session_state.get("option_analysis_expiry","—")}')
