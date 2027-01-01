@@ -104,94 +104,145 @@ def get_chain(dhan, cfg, expiry):
     return df, (float(spot) if spot is not None else None)
 
 def analyse_chain(df, spot, spot_candles):
-    """Conservative signal filter. All price levels refer to the underlying index, not option premium."""
-    x=df.copy()
-    for col in ["CE OI","PE OI","CE Prev OI","PE Prev OI","CE Vol","PE Vol"]:
-        if col not in x: x[col]=0
-        x[col]=pd.to_numeric(x[col],errors="coerce").fillna(0)
-    x["CE OI Change"]=x["CE OI"]-x["CE Prev OI"]
-    x["PE OI Change"]=x["PE OI"]-x["PE Prev OI"]
-    total_ce,total_pe=float(x["CE OI"].sum()),float(x["PE OI"].sum())
-    pcr=total_pe/total_ce if total_ce>0 else None
+    """Conservative NIFTY signal engine using completed 5-minute candles.
+
+    Dhan's previous_oi is a previous-session reference, not live intraday OI.
+    It is therefore context only and never treated as a live buildup trigger.
+    """
+    x = df.copy()
+    for col in ["CE OI", "PE OI", "CE Prev OI", "PE Prev OI", "CE Vol", "PE Vol"]:
+        if col not in x: x[col] = 0
+        x[col] = pd.to_numeric(x[col], errors="coerce").fillna(0)
+    x["CE OI Change"] = x["CE OI"] - x["CE Prev OI"]
+    x["PE OI Change"] = x["PE OI"] - x["PE Prev OI"]
+    total_ce, total_pe = float(x["CE OI"].sum()), float(x["PE OI"].sum())
+    pcr = total_pe / total_ce if total_ce > 0 else None
     if spot is None and spot_candles is not None and not spot_candles.empty:
-        spot=float(spot_candles["close"].iloc[-1])
+        spot = float(spot_candles["close"].iloc[-1])
     if spot is None or spot_candles is None or spot_candles.empty:
         raise RuntimeError("No usable spot price/candles; signal suppressed.")
-    support=float(x.loc[x["PE OI"].idxmax(),"Strike"]) if total_pe else None
-    resistance=float(x.loc[x["CE OI"].idxmax(),"Strike"]) if total_ce else None
-    near=x.iloc[(x["Strike"]-spot).abs().argsort()[:7]]
-    ce_change=float(near["CE OI Change"].sum()); pe_change=float(near["PE OI Change"].sum())
-    ce_vol=float(near["CE Vol"].sum()); pe_vol=float(near["PE Vol"].sum())
-    d=spot_candles.copy().sort_index()
-    d=d[~d.index.duplicated(keep="last")]
-    d=d[d.index.date==d.index[-1].date()]
-    close=float(d["close"].iloc[-1])
-    vol=d["volume"].clip(lower=0)
-    vwap=float((((d["high"]+d["low"]+d["close"])/3)*vol).sum()/vol.sum()) if vol.sum()>0 else None
-    bars=d.resample("5min").agg({"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna(subset=["open","high","low","close"])
-    ema_fast=float(bars["close"].ewm(span=9,adjust=False).mean().iloc[-1]) if len(bars)>=9 else None
-    ema_slow=float(bars["close"].ewm(span=21,adjust=False).mean().iloc[-1]) if len(bars)>=21 else None
-    prev=bars.iloc[:-1].tail(3) if len(bars)>=4 else bars.iloc[0:0]
-    recent_high=float(prev["high"].max()) if len(prev)==3 else None
-    recent_low=float(prev["low"].min()) if len(prev)==3 else None
-    atr=None
-    # Use a shorter warm-up at the start of a session so watch levels are still
-    # available before 15 completed 5-minute bars. Never label these as confirmed signals.
-    if len(bars)>=4:
-        pc=bars["close"].shift(1)
-        tr=pd.concat([bars["high"]-bars["low"],(bars["high"]-pc).abs(),(bars["low"]-pc).abs()],axis=1).max(axis=1)
-        valid_tr=tr.dropna()
-        if len(valid_tr)>=3:
-            atr=float(valid_tr.tail(14).mean())
-    price_up=len(d)>=2 and close>float(d["close"].iloc[-2])
-    price_down=len(d)>=2 and close<float(d["close"].iloc[-2])
-    bull_oi=pe_change>0 and pe_change>ce_change
-    bear_oi=ce_change>0 and ce_change>pe_change
-    oi_read=("Price rising with stronger nearby PE OI addition (possible put writing)." if price_up and bull_oi else
-             "Price falling with stronger nearby CE OI addition (possible call writing)." if price_down and bear_oi else
-             "Mixed price/OI. OI change is versus previous-day OI, not live intraday build-up.")
-    bull={"above VWAP":vwap is not None and close>vwap,
-          "5m EMA trend up":ema_fast is not None and ema_slow is not None and ema_fast>ema_slow,
-          "range breakout":recent_high is not None and close>recent_high,
-          "PCR > 1.05":pcr is not None and pcr>1.05,
-          "PE OI addition":bull_oi,"PE volume stronger":pe_vol>ce_vol}
-    bear={"below VWAP":vwap is not None and close<vwap,
-          "5m EMA trend down":ema_fast is not None and ema_slow is not None and ema_fast<ema_slow,
-          "range breakdown":recent_low is not None and close<recent_low,
-          "PCR < 0.95":pcr is not None and pcr<0.95,
-          "CE OI addition":bear_oi,"CE volume stronger":ce_vol>pe_vol}
-    bs=sum(bool(v) for v in bull.values()); rs=sum(bool(v) for v in bear.values())
-    long_ok=bs>=5 and bull["5m EMA trend up"] and bull["range breakout"]
-    short_ok=rs>=5 and bear["5m EMA trend down"] and bear["range breakdown"]
-    entry=stop=t1=t2=None
-    if long_ok and not short_ok and atr and atr>0:
-        signal="BUY CE — trigger confirmation"
-        why="Bullish filters: "+", ".join(k for k,v in bull.items() if v)
-        entry=max(recent_high,close); stop=entry-atr; t1=entry+atr; t2=entry+2*atr
-    elif short_ok and not long_ok and atr and atr>0:
-        signal="BUY PE — trigger confirmation"
-        why="Bearish filters: "+", ".join(k for k,v in bear.items() if v)
-        entry=min(recent_low,close); stop=entry+atr; t1=entry-atr; t2=entry-2*atr
+
+    support = float(x.loc[x["PE OI"].idxmax(), "Strike"]) if total_pe else None
+    resistance = float(x.loc[x["CE OI"].idxmax(), "Strike"]) if total_ce else None
+    near = x.iloc[(x["Strike"] - spot).abs().argsort()[:7]]
+    ce_change, pe_change = float(near["CE OI Change"].sum()), float(near["PE OI Change"].sum())
+    ce_vol, pe_vol = float(near["CE Vol"].sum()), float(near["PE Vol"].sum())
+
+    d = spot_candles.copy().sort_index()
+    d = d[~d.index.duplicated(keep="last")]
+    d = d[d.index.date == d.index[-1].date()]
+    vol = d["volume"].clip(lower=0)
+    vwap = float((((d["high"] + d["low"] + d["close"]) / 3) * vol).sum() / vol.sum()) if vol.sum() > 0 else None
+
+    # Exclude the currently forming 5-minute candle. Only completed bars can trigger.
+    bars_all = d.resample("5min").agg({
+        "open": "first", "high": "max", "low": "min",
+        "close": "last", "volume": "sum"
+    }).dropna(subset=["open", "high", "low", "close"])
+    bars = bars_all.iloc[:-1].copy() if len(bars_all) else bars_all.copy()
+    completed_count = len(bars)
+    latest_close = float(bars["close"].iloc[-1]) if completed_count else None
+    ema_fast = float(bars["close"].ewm(span=9, adjust=False).mean().iloc[-1]) if completed_count >= 12 else None
+    ema_slow = float(bars["close"].ewm(span=21, adjust=False).mean().iloc[-1]) if completed_count >= 25 else None
+
+    atr = None
+    if completed_count >= 15:
+        pc = bars["close"].shift(1)
+        tr = pd.concat([
+            bars["high"] - bars["low"],
+            (bars["high"] - pc).abs(),
+            (bars["low"] - pc).abs()
+        ], axis=1).max(axis=1)
+        atr_val = tr.rolling(14, min_periods=14).mean().iloc[-1]
+        if pd.notna(atr_val) and atr_val > 0:
+            atr = float(atr_val)
+
+    # Breakout must hold for two completed bars, not just a wick or one noisy close.
+    prior = bars.iloc[:-2].tail(3) if completed_count >= 5 else bars.iloc[0:0]
+    recent_high = float(prior["high"].max()) if len(prior) == 3 else None
+    recent_low = float(prior["low"].min()) if len(prior) == 3 else None
+    two = bars.tail(2)
+    bull_break = recent_high is not None and len(two) == 2 and bool((two["close"] > recent_high).all())
+    bear_break = recent_low is not None and len(two) == 2 and bool((two["close"] < recent_low).all())
+
+    volume_ratio = None
+    volume_ok = False
+    if completed_count >= 21:
+        baseline = float(bars["volume"].iloc[-21:-1].mean())
+        current_volume = float(bars["volume"].iloc[-1])
+        if baseline > 0:
+            volume_ratio = current_volume / baseline
+            volume_ok = volume_ratio >= 1.25
+
+    price_up = completed_count >= 2 and float(bars["close"].iloc[-1]) > float(bars["close"].iloc[-2])
+    price_down = completed_count >= 2 and float(bars["close"].iloc[-1]) < float(bars["close"].iloc[-2])
+    bull_oi = pe_change > 0 and pe_change > ce_change
+    bear_oi = ce_change > 0 and ce_change > pe_change
+    oi_read = (
+        "Price rising; nearby PE OI exceeds CE OI change versus the previous-session reference. This is positioning context, not live intraday buildup."
+        if price_up and bull_oi else
+        "Price falling; nearby CE OI exceeds PE OI change versus the previous-session reference. This is positioning context, not live intraday buildup."
+        if price_down and bear_oi else
+        "Mixed price/OI positioning. Dhan previous_oi is a previous-session reference, not live intraday OI history."
+    )
+
+    enough = completed_count >= 25 and atr is not None and vwap is not None and pcr is not None
+    bull = {
+        "above VWAP": latest_close is not None and vwap is not None and latest_close > vwap,
+        "5m EMA trend up": ema_fast is not None and ema_slow is not None and ema_fast > ema_slow,
+        "two-close breakout": bull_break,
+        "PCR supportive": pcr is not None and pcr >= 1.00,
+        "volume expansion": volume_ok,
+        "PE-side positioning": bull_oi,
+    }
+    bear = {
+        "below VWAP": latest_close is not None and vwap is not None and latest_close < vwap,
+        "5m EMA trend down": ema_fast is not None and ema_slow is not None and ema_fast < ema_slow,
+        "two-close breakdown": bear_break,
+        "PCR supportive": pcr is not None and pcr <= 0.90,
+        "volume expansion": volume_ok,
+        "CE-side positioning": bear_oi,
+    }
+    bs, rs = sum(bool(v) for v in bull.values()), sum(bool(v) for v in bear.values())
+
+    # High selectivity: all price/trend/volume gates plus at least one option-positioning check.
+    long_ok = enough and bs >= 5 and bull["5m EMA trend up"] and bull_break and volume_ok
+    short_ok = enough and rs >= 5 and bear["5m EMA trend down"] and bear_break and volume_ok
+    entry = stop = t1 = t2 = None
+    buffer = max(0.10 * atr, 0.5) if atr else None
+    if long_ok and not short_ok:
+        entry = recent_high + buffer
+        stop, t1, t2 = entry - atr, entry + atr, entry + 2 * atr
+        signal = "BUY CE — confirmed breakout"
+        why = "Strict bullish confirmation: " + ", ".join(k for k, v in bull.items() if v)
+    elif short_ok and not long_ok:
+        entry = recent_low - buffer
+        stop, t1, t2 = entry + atr, entry - atr, entry - 2 * atr
+        signal = "BUY PE — confirmed breakdown"
+        why = "Strict bearish confirmation: " + ", ".join(k for k, v in bear.items() if v)
     else:
-        signal="WAIT"
-        why=f"No high-confluence setup (bull {bs}/6, bear {rs}/6). Wait for trend, breakout and option-chain confirmation."
-    trend="BULLISH" if ema_fast is not None and ema_slow is not None and ema_fast>ema_slow else "BEARISH" if ema_fast is not None and ema_slow is not None and ema_fast<ema_slow else "SIDEWAYS / INSUFFICIENT DATA"
-    # Always calculate conditional breakout/breakdown plans when price structure and ATR exist.
-    # These are watch levels only while the main signal remains WAIT.
-    bull_plan = None
-    bear_plan = None
-    if recent_high is not None and atr is not None and atr > 0:
-        bull_plan = {"entry": recent_high, "stop": recent_high-atr,
-                     "target1": recent_high+atr, "target2": recent_high+2*atr}
-    if recent_low is not None and atr is not None and atr > 0:
-        bear_plan = {"entry": recent_low, "stop": recent_low+atr,
-                     "target1": recent_low-atr, "target2": recent_low-2*atr}
-    return {"spot":spot,"vwap":vwap,"pcr":pcr,"support":support,"resistance":resistance,
-            "bull_plan":bull_plan,"bear_plan":bear_plan,
-            "ce_oi":total_ce,"pe_oi":total_pe,"near_ce_change":ce_change,"near_pe_change":pe_change,
-            "near_ce_vol":ce_vol,"near_pe_vol":pe_vol,"oi_read":oi_read,"signal":signal,"why":why,
-            "entry_level":entry,"stop_level":stop,"target1_level":t1,"target2_level":t2,
-            "bull_score":bs,"bear_score":rs,"trend":trend,"recent_high":recent_high,"recent_low":recent_low,"atr":atr}
+        signal = "WAIT"
+        if not enough:
+            why = f"WAIT: need 25 completed 5-minute candles and valid ATR/VWAP/PCR (currently {completed_count}/25)."
+        else:
+            why = f"WAIT: strict confirmation not met (bull {bs}/6, bear {rs}/6); requires two completed closes beyond the range and 1.25x volume."
+    trend = "BULLISH" if ema_fast is not None and ema_slow is not None and ema_fast > ema_slow else "BEARISH" if ema_fast is not None and ema_slow is not None and ema_fast < ema_slow else "SIDEWAYS / INSUFFICIENT DATA"
+
+    # Watch levels are displayed separately and never promoted to active signals.
+    bull_plan = {"entry": recent_high + buffer, "stop": recent_high + buffer - atr,
+                 "target1": recent_high + buffer + atr, "target2": recent_high + buffer + 2 * atr} if recent_high is not None and atr and buffer else None
+    bear_plan = {"entry": recent_low - buffer, "stop": recent_low - buffer + atr,
+                 "target1": recent_low - buffer - atr, "target2": recent_low - buffer - 2 * atr} if recent_low is not None and atr and buffer else None
+    return {
+        "spot": spot, "vwap": vwap, "pcr": pcr, "support": support, "resistance": resistance,
+        "bull_plan": bull_plan, "bear_plan": bear_plan,
+        "ce_oi": total_ce, "pe_oi": total_pe, "near_ce_change": ce_change, "near_pe_change": pe_change,
+        "near_ce_vol": ce_vol, "near_pe_vol": pe_vol, "oi_read": oi_read, "signal": signal, "why": why,
+        "entry_level": entry, "stop_level": stop, "target1_level": t1, "target2_level": t2,
+        "bull_score": bs, "bear_score": rs, "trend": trend, "recent_high": recent_high,
+        "recent_low": recent_low, "atr": atr, "completed_5m_bars": completed_count,
+        "volume_ratio": volume_ratio, "bull_checks": bull, "bear_checks": bear
+    }
 
 def select_option_contract(chain, signal, spot):
     """Select a liquid near-ATM option; premium levels are indicative, not execution instructions."""
