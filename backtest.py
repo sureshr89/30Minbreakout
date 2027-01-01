@@ -19,6 +19,18 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
     if nifty_df is not None and not nifty_df.empty:
         _, nifty_thirty = resample_candles(nifty_df)
         nifty_thirty = _indicators(nifty_thirty)
+    first_setup_by_day = {}
+    for day in sorted(set(five.index.date)):
+        pclose, dopen = previous_day_and_today_open(minute_df, day)
+        day_refs = thirty[(thirty.index.date == day) & (thirty.index + pd.Timedelta(minutes=30) <= five.index[-1])]
+        for ref_time, candidate in day_refs.iterrows():
+            if pclose is None or dopen is None:
+                continue
+            buy_ok = (candidate["open"] > candidate["ema9"] and candidate["close"] > candidate["ema9"] and candidate["open"] > candidate["vwap_open"] and candidate["close"] > candidate["vwap_close"] and candidate["close"] > pclose and candidate["close"] > dopen)
+            sell_ok = (candidate["open"] < candidate["ema9"] and candidate["close"] < candidate["ema9"] and candidate["open"] < candidate["vwap_open"] and candidate["close"] < candidate["vwap_close"] and candidate["close"] < pclose and candidate["close"] < dopen)
+            if buy_ok or sell_ok:
+                first_setup_by_day[day] = (ref_time, candidate, "BUY" if buy_ok else "SELL")
+                break
     i = 21
     while i < len(five):
         bar_time = five.index[i]
@@ -32,11 +44,14 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
         if bar_time >= end:
             break
         bar_end = bar_time + pd.Timedelta(minutes=5)
-        refs = thirty[(thirty.index.date == bar_time.date()) & (thirty.index + pd.Timedelta(minutes=30) <= bar_time)]
-        if len(refs) < 9:
+        setup = first_setup_by_day.get(trade_day)
+        if setup is None:
             i += 1
             continue
-        ref = refs.iloc[-1]
+        ref_time, ref, setup_side = setup
+        if ref_time + pd.Timedelta(minutes=30) > bar_time:
+            i += 1
+            continue
         bar = five.iloc[i]
         prev_close = float(five.iloc[i-1]["close"])
         close = float(bar["close"])
@@ -58,12 +73,8 @@ def run_backtest(symbol, kind, minute_df, start_date, end_date, risk_cap=2000,
         if prev_day_close is None or today_open is None:
             i += 1
             continue
-        long_filter = (ref["open"] > ref["ema9"] and ref["close"] > ref["ema9"] and
-                       ref["open"] > ref["vwap_open"] and ref["close"] > ref["vwap_close"] and
-                       ref["close"] > prev_day_close and ref["close"] > today_open)
-        short_filter = (ref["open"] < ref["ema9"] and ref["close"] < ref["ema9"] and
-                        ref["open"] < ref["vwap_open"] and ref["close"] < ref["vwap_close"] and
-                        ref["close"] < prev_day_close and ref["close"] < today_open)
+        long_filter = setup_side == "BUY"
+        short_filter = setup_side == "SELL"
         side = None
         if vol_ratio >= volume_multiple and long_filter and benchmark_ok_buy and close > ref["high"] and prev_close <= ref["high"]:
             side = "BUY"
