@@ -9,6 +9,7 @@ import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect, fetch_minutes
+from stock_scanner import scan_nifty50
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, calculate_intraday_levels, prepare_historical_swing_levels, resolve_near_future, select_option_contract
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -350,7 +351,39 @@ def show_level_set(title, levels):
         st.write("CE OI resistance:", levels.get("ce_oi_wall", "Unavailable"))
         st.write("PE OI support:", levels.get("pe_oi_wall", "Unavailable"))
         st.write("Session references:", levels.get("session_context", {}))
+
 show_level_set("NIFTY SPOT", spot_levels)
+
+st.markdown("### NSE NIFTY 50 STOCK SCANNER")
+st.caption("Yesterday's confirmed 15m/30m/1h swing levels are checked against today's completed 5-minute equity price and volume. Stock-futures OI is included only when Dhan supplies it. Missing data is shown as unavailable.")
+if ("nifty50_scan_at" not in st.session_state or time.time() - st.session_state.nifty50_scan_at > 300
+        or st.session_state.get("nifty50_scan_result") is None):
+    with st.spinner("Scanning NIFTY 50 stocks using available Dhan data. This may take a few minutes…"):
+        try:
+            stock_frame, stock_errors = scan_nifty50(dhan)
+            st.session_state.nifty50_scan_result = stock_frame
+            st.session_state.nifty50_scan_errors = stock_errors
+            st.session_state.nifty50_scan_at = time.time()
+        except Exception as scan_exc:
+            st.session_state.nifty50_scan_error = f"{type(scan_exc).__name__}: {scan_exc}"
+            st.session_state.nifty50_scan_result = None
+stock_frame = st.session_state.get("nifty50_scan_result")
+if stock_frame is None:
+    st.warning("Stock scan is not available: " + st.session_state.get("nifty50_scan_error", "No result returned."))
+else:
+    confirmed = stock_frame[stock_frame["Signal"].isin(["BUY", "SELL"])]
+    if confirmed.empty:
+        st.info("No stock currently passes the price-break, volume and available futures-OI confirmation checks. Showing the closest monitored stock levels below; WAIT means no confirmed trade.")
+    else:
+        st.markdown("**Top qualifying stock signals**")
+        st.dataframe(confirmed.head(5)[["Stock", "Price", "Signal", "Buy above", "Sell below", "Stop (BUY)", "Target (BUY)", "Stop (SELL)", "Target (SELL)", "5m volume x", "Futures OI"]], use_container_width=True, hide_index=True)
+    with st.expander("All scanned NIFTY 50 stocks and prepared levels", expanded=confirmed.empty):
+        st.dataframe(stock_frame, use_container_width=True, hide_index=True)
+    scan_errors = st.session_state.get("nifty50_scan_errors", [])
+    st.caption(f"Scanned {len(stock_frame)} stocks · refreshed every 5 minutes · {len(scan_errors)} data issues.")
+    if scan_errors:
+        with st.expander("Stocks or data fields unavailable"):
+            st.write(scan_errors)
 
 # Make the primary decision explicit: futures are context, spot is the signal source.
 spot_buy_triggered = spot_levels.get("buy_state") == "TRIGGERED"
