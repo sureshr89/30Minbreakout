@@ -172,7 +172,18 @@ def analyse_chain(df, spot, spot_candles):
         signal="WAIT"
         why=f"No high-confluence setup (bull {bs}/6, bear {rs}/6). Wait for trend, breakout and option-chain confirmation."
     trend="BULLISH" if ema_fast is not None and ema_slow is not None and ema_fast>ema_slow else "BEARISH" if ema_fast is not None and ema_slow is not None and ema_fast<ema_slow else "SIDEWAYS / INSUFFICIENT DATA"
+    # Always calculate conditional breakout/breakdown plans when price structure and ATR exist.
+    # These are watch levels only while the main signal remains WAIT.
+    bull_plan = None
+    bear_plan = None
+    if recent_high is not None and atr is not None and atr > 0:
+        bull_plan = {"entry": recent_high, "stop": recent_high-atr,
+                     "target1": recent_high+atr, "target2": recent_high+2*atr}
+    if recent_low is not None and atr is not None and atr > 0:
+        bear_plan = {"entry": recent_low, "stop": recent_low+atr,
+                     "target1": recent_low-atr, "target2": recent_low-2*atr}
     return {"spot":spot,"vwap":vwap,"pcr":pcr,"support":support,"resistance":resistance,
+            "bull_plan":bull_plan,"bear_plan":bear_plan,
             "ce_oi":total_ce,"pe_oi":total_pe,"near_ce_change":ce_change,"near_pe_change":pe_change,
             "near_ce_vol":ce_vol,"near_pe_vol":pe_vol,"oi_read":oi_read,"signal":signal,"why":why,
             "entry_level":entry,"stop_level":stop,"target1_level":t1,"target2_level":t2,
