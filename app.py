@@ -205,8 +205,28 @@ def refresh_nifty():
             return {side for side in ("buy", "sell") if levels.get(f"{side}_state") == "TRIGGERED"}
         old_triggered = triggered_signature(previous_result)
         new_triggered = triggered_signature(analysis)
+        # Preserve a confirmed breakout across refreshes so the signal does not vanish
+        # when the next candle changes the live WAITING/APPROACHING state.
+        active_trigger = st.session_state.get("nifty360_active_trigger")
+        now_epoch = time.time()
+        if new_triggered:
+            side = "buy" if "buy" in new_triggered else "sell"
+            levels = analysis.get("spot_levels") or {}
+            active_trigger = {
+                "side": side,
+                "entry": levels.get("buy_above" if side == "buy" else "sell_below"),
+                "stop": levels.get("buy_sl" if side == "buy" else "sell_sl"),
+                "target": levels.get("buy_target" if side == "buy" else "sell_target"),
+                "confirmed_at": datetime.now(IST).strftime("%d %b %Y · %H:%M:%S IST"),
+                "expires_at": now_epoch + 15 * 60,
+            }
+            st.session_state.nifty360_new_alert = True
+        else:
+            st.session_state.nifty360_new_alert = False
+            if active_trigger and now_epoch >= active_trigger.get("expires_at", 0):
+                active_trigger = None
+        st.session_state.nifty360_active_trigger = active_trigger
         st.session_state.nifty360_result = analysis
-        st.session_state.nifty360_new_alert = bool(new_triggered - old_triggered)
         st.session_state.nifty360_error = None
         status.update(label="NIFTY refresh completed", state="complete", expanded=False)
     except Exception as e:
@@ -294,9 +314,21 @@ def show_level_set(title, levels):
         st.write("Session references:", levels.get("session_context", {}))
 show_level_set("NIFTY SPOT", spot_levels)
 
-# Recommend a liquid option only after a fresh spot-level trigger.
+# Retain the confirmed signal for 15 minutes across refreshes.
+active_trigger = st.session_state.get("nifty360_active_trigger")
+if active_trigger:
+    side = active_trigger.get("side")
+    signal_text = "BUY CE" if side == "buy" else "BUY PE"
+    st.success(f"CONFIRMED SIGNAL: {signal_text} · Entry level: {active_trigger.get('entry'):.2f}" if active_trigger.get("entry") is not None else f"CONFIRMED SIGNAL: {signal_text}")
+    ac1, ac2, ac3 = st.columns(3)
+    ac1.metric("Original breakout level", f'{active_trigger["entry"]:,.2f}' if active_trigger.get("entry") is not None else "—")
+    ac2.metric("Stop-loss", f'{active_trigger["stop"]:,.2f}' if active_trigger.get("stop") is not None else "—")
+    ac3.metric("Target", f'{active_trigger["target"]:,.2f}' if active_trigger.get("target") is not None else "Not clear")
+    st.caption(f'Confirmed at {active_trigger.get("confirmed_at", "recently")}. Signal remains visible for up to 15 minutes; check current price before considering any entry.')
+
+# Recommend a liquid option after a fresh trigger and retain its direction with the signal.
 contract = None
-trigger_side = "BUY CE" if spot_levels.get("buy_state") == "TRIGGERED" else "BUY PE" if spot_levels.get("sell_state") == "TRIGGERED" else None
+trigger_side = ("BUY CE" if active_trigger.get("side") == "buy" else "BUY PE") if active_trigger else ("BUY CE" if spot_levels.get("buy_state") == "TRIGGERED" else "BUY PE" if spot_levels.get("sell_state") == "TRIGGERED" else None)
 if trigger_side and a.get("chain") is not None and spot is not None:
     contract = select_option_contract(a["chain"], trigger_side, spot)
 if trigger_side:
