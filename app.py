@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit.components.v1 as components
 from streamlit_autorefresh import st_autorefresh
 from dhan_client import connect, fetch_minutes
-from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, resolve_near_future
+from options_dashboard import INDEXES, get_expiries, get_chain, analyse_chain, select_option_contract, resolve_near_future
 
 st.set_page_config(page_title="Index Options 360", page_icon="📊", layout="wide")
 st.markdown("""
@@ -81,6 +81,7 @@ if st.button("↻ Refresh all indices now",type="primary") or time.time()-st.ses
             spot_df=fetch_minutes(dhan,spot_row,lookback_days=3)
             spot_value=float(spot_df["close"].iloc[-1]) if not spot_df.empty else chain_spot
             analysis=analyse_chain(chain,spot_value,spot_df)
+            analysis["option_contract"]=select_option_contract(chain,analysis["signal"],spot_value)
             futrow=resolve_near_future(symbol,cfg["exchange"])
             fut_price=None; fut_change=None; fut_name=None
             if futrow:
@@ -136,6 +137,23 @@ for symbol in selected:
     for col,(label,value) in zip(level_cols,level_values):
         col.metric(label,f"{value:,.2f}" if value is not None else "—")
     st.caption("Entry is a spot-index breakout trigger. Select the corresponding liquid CE/PE contract separately and verify its live premium, bid/ask spread and risk before entry. If levels show —, the setup is not confirmed.")
+    option= a.get("option_contract")
+    st.markdown("**Suggested option contract — premium-based quote check**")
+    if option is None:
+        st.info("No CE/PE contract suggested because the index signal is WAIT.")
+    elif option.get("status")!="ready":
+        st.warning("Index signal exists, but no option contract passed liquidity checks: "+option.get("reason","Unavailable"))
+    else:
+        oc=st.columns(6)
+        oc[0].metric("Contract",f'{option["strike"]:,.0f} {option["side"]}')
+        oc[1].metric("Option LTP",f'{option["ltp"]:,.2f}')
+        oc[2].metric("Buy ask",f'{option["ask"]:,.2f}')
+        oc[3].metric("Premium SL",f'{option["stop_premium"]:,.2f}')
+        oc[4].metric("Premium T1 / T2",f'{option["target1_premium"]:,.2f} / {option["target2_premium"]:,.2f}')
+        oc[5].metric("Bid/ask spread",f'{option["spread_pct"]:.2f}%')
+        st.caption(f'Option volume: {option["volume"]:,} · OI: {option["oi"]:,} · Delta: {option["delta"] if option["delta"] is not None else "not supplied"} · Security ID: {option["security_id"] or "not supplied"}')
+        st.caption(option["risk_note"])
+
     chain=a["chain"]
     spot=a["spot"] or float(chain["Strike"].median())
     view=chain[(chain["Strike"]>=spot-1500)&(chain["Strike"]<=spot+1500)].copy()
