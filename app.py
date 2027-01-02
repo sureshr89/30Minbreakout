@@ -166,13 +166,50 @@ elif all(v == "SELL" for v in combo_states.values()) and combo_vix_state == "RIS
 else:
     combo_direction, combo_css = "MIXED", "mixed"
 combo_details = " · ".join(f"{name}: {combo_states[name]}" for name in combo_labels) + f" · INDIA VIX: {combo_vix_state}"
+combo_index_signal = ("BUY" if combo_complete and all(v == "BUY" for v in combo_states.values()) else
+                      "SELL" if combo_complete and all(v == "SELL" for v in combo_states.values()) else "MIXED")
+if not combo_complete or combo_vix_state == "UNAVAILABLE":
+    combo_condition = "DATA INCOMPLETE"
+    combo_action = "WAIT — do not act on an incomplete market reading."
+    dashboard_action = "Refresh market data; strategy recommendation stays blocked until required data is available."
+elif combo_index_signal == "BUY" and combo_vix_state == "FALLING":
+    combo_condition = "BULLISH TREND CONFIRMED BY INDEX + VIX COMBINATION"
+    combo_action = "BUY BIAS — consider bullish setups only after NIFTY price-action and option-liquidity confirmation."
+    dashboard_action = "Rank eligible bullish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
+elif combo_index_signal == "SELL" and combo_vix_state == "RISING":
+    combo_condition = "BEARISH TREND CONFIRMED BY INDEX + VIX COMBINATION"
+    combo_action = "SELL BIAS — consider bearish setups only after NIFTY price-action and option-liquidity confirmation."
+    dashboard_action = "Rank eligible bearish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
+elif combo_index_signal == "BUY" and combo_vix_state == "RISING":
+    combo_condition = "BULLISH INDEXES, RISING VOLATILITY — REVERSAL RISK"
+    combo_action = "WAIT — avoid treating the bullish index reading as a confirmed entry."
+    dashboard_action = "Check NIFTY swing structure, VWAP, volume and option-chain positioning for confirmation."
+elif combo_index_signal == "SELL" and combo_vix_state == "FALLING":
+    combo_condition = "BEARISH INDEXES, FALLING VOLATILITY — MOVE MAY BE PAUSING"
+    combo_action = "WAIT — bearish bias only; do not treat this as a confirmed SELL entry."
+    dashboard_action = "Check whether price remains below VWAP and whether downside structure and volume persist."
+elif combo_index_signal == "MIXED" and combo_vix_state == "FALLING":
+    combo_condition = "SIDEWAYS / CONSOLIDATING"
+    combo_action = "WAIT — avoid directional entries until the indices align."
+    dashboard_action = "Evaluate range strategies only if support, resistance, PCR and option liquidity validate them."
+elif combo_index_signal == "MIXED" and combo_vix_state == "RISING":
+    combo_condition = "VOLATILE / UNSETTLED — REVERSAL RISK"
+    combo_action = "WAIT — avoid assuming a direction while indices disagree."
+    dashboard_action = "Check for a confirmed breakout or breakdown; otherwise show NO TRADE."
+else:
+    combo_condition = "MIXED / CHOPPY MARKET"
+    combo_action = "WAIT — no clear directional edge."
+    dashboard_action = "Continue monitoring; only rank a strategy if its own setup and risk checks pass."
+combo_direction = combo_index_signal if ((combo_index_signal == "BUY" and combo_vix_state == "FALLING") or (combo_index_signal == "SELL" and combo_vix_state == "RISING")) else "MIXED"
+combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction == "SELL" else "mixed"
 st.markdown(
     f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
     '<div class="market-index-name">ALL INDICES + INDIA VIX · COMBINED MARKET DIRECTION</div>'
     f'<div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div>'
     f'<div class="market-index-meta">{combo_details}</div>'
-    '<div class="market-index-meta">BUY + FALLING = BUY · SELL + RISING = SELL</div>'
-    '<div class="market-index-meta">BUY + RISING = MIXED · SELL + FALLING = MIXED · Any mixed indices = MIXED</div></div>',
+    f'<div class="market-index-meta"><b>MARKET CONDITION:</b> {combo_condition}</div>'
+    f'<div class="market-index-meta"><b>WHAT TO DO:</b> {combo_action}</div>'
+    f'<div class="market-index-meta"><b>DASHBOARD WILL:</b> {dashboard_action}</div></div>',
     unsafe_allow_html=True
 )
 
