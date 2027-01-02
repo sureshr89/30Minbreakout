@@ -142,7 +142,7 @@ def enrich_option_chain_snapshot(chain, spot, previous_snapshot=None, previous_c
                 current.loc[common, "CE Intraday OI Change"] = current.loc[common, "CE OI"] - prev.loc[common, "CE OI"]
                 current.loc[common, "PE Intraday OI Change"] = current.loc[common, "PE OI"] - prev.loc[common, "PE OI"]
                 x = current.reset_index()
-                matched = True
+                matched = bool(x[["CE Intraday OI Change", "PE Intraday OI Change"]].dropna(how="any").shape[0])
     atm_iv = atm_straddle = None
     if spot is not None and pd.notna(spot) and float(spot) > 0 and not x.empty:
         idx = (x["Strike"] - float(spot)).abs().idxmin()
@@ -261,8 +261,7 @@ def analyse_chain(df, spot, spot_candles):
     price_down = completed_count >= 2 and float(bars["close"].iloc[-1]) < float(bars["close"].iloc[-2])
     intraday_oi_available = bool(
         "CE Intraday OI Change" in x and "PE Intraday OI Change" in x
-        and x["CE Intraday OI Change"].notna().any()
-        and x["PE Intraday OI Change"].notna().any()
+        and x[["CE Intraday OI Change", "PE Intraday OI Change"]].dropna(how="any").shape[0] > 0
     )
     if intraday_oi_available:
         near_ce_intraday = float(pd.to_numeric(near["CE Intraday OI Change"], errors="coerce").fillna(0).sum())
