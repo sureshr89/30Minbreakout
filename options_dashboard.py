@@ -1080,8 +1080,36 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
                     "rationale": "Neutral iron condor outside the largest Put and Call OI concentrations.",
                     "assumptions": "POP is IV-implied under a lognormal terminal-price model using constant ATM IV. Excludes charges, slippage, IV skew changes and early exits; per underlying unit."
                 })
+    elif direction == "BREAKOUT":
+        # Debit-only long straddle: both option legs are bought, so risk is capped at premium paid.
+        atm_k = atm_strike
+        atm_row = x.loc[x["Strike"] == atm_k].iloc[0]
+        quotes = []
+        for side in ("CE", "PE"):
+            bid = _manual_oi_num(atm_row[f"{side} Bid"])
+            ask = _manual_oi_num(atm_row[f"{side} Ask"])
+            volume = _manual_oi_num(atm_row[f"{side} Vol"])
+            oi = _manual_oi_num(atm_row[f"{side} OI"])
+            if bid is None or ask is None or bid <= 0 or ask < bid or volume is None or oi is None or volume <= 0 or oi <= 0:
+                quotes = []
+                break
+            mid = (bid + ask) / 2
+            if mid <= 0 or (ask - bid) / mid * 100 > 8:
+                quotes = []
+                break
+            quotes.append(ask)
+        if len(quotes) == 2 and atm_iv is not None:
+            debit = sum(quotes)
+            lower_be, upper_be = atm_k - debit, atm_k + debit
+            pop = _manual_expiry_pop(float(spot), [lower_be, upper_be], atm_iv, years)
+            if pop is not None:
+                ranked.append({"name": "Long Straddle", "max_profit": None, "max_loss": debit,
+                    "breakevens": [lower_be, upper_be], "pop_pct": pop * 100, "reward_risk": pop / max(debit, 0.01),
+                    "legs_text": f"Buy CE {atm_k:.0f} · Buy PE {atm_k:.0f} · Maximum debit ≈ {debit:.2f} points",
+                    "rationale": "Debit-only volatility candidate. Both legs are bought; maximum loss is premium paid.",
+                    "assumptions": "IV-modelled expiry probability outside breakevens; not a breakout detector or guarantee. Excludes charges, slippage and IV changes. Upside profit is theoretically unlimited."})
     else:
-        return {"status": "unavailable", "reason": "Choose BUY SIDE, SELL SIDE or NEUTRAL SIDE."}
+        return {"status": "unavailable", "reason": "Choose BUY SIDE, SELL SIDE, NEUTRAL SIDE or BREAKOUT."}
 
     if not ranked:
         return {"status": "unavailable", "reason": "No candidate passed live quote, liquidity, IV and minimum reward/risk checks. No trade is preferable to a forced recommendation."}
