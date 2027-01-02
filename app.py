@@ -255,15 +255,15 @@ if not combo_complete or combo_vix_state == "UNAVAILABLE":
     combo_action = "WAIT — do not act on an incomplete market reading."
     dashboard_action = "Refresh market data; strategy recommendation stays blocked until required data is available."
 elif combo_index_signal == "BUY" and combo_vix_state == "FALLING":
-    combo_condition = "BULLISH TREND CONFIRMED BY INDEX + VIX COMBINATION"
+    combo_condition = "BULLISH NIFTY + VIX CONTEXT"
     combo_action = "BUY BIAS — consider bullish setups only after NIFTY price-action and option-liquidity confirmation."
     dashboard_action = "Rank eligible bullish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
 elif combo_index_signal == "SELL" and combo_vix_state == "RISING":
-    combo_condition = "BEARISH TREND CONFIRMED BY INDEX + VIX COMBINATION"
+    combo_condition = "BEARISH NIFTY + VIX CONTEXT"
     combo_action = "SELL BIAS — consider bearish setups only after NIFTY price-action and option-liquidity confirmation."
     dashboard_action = "Rank eligible bearish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
 elif combo_index_signal == "BUY" and combo_vix_state == "RISING":
-    combo_condition = "BULLISH INDEXES, RISING VOLATILITY — REVERSAL RISK"
+    combo_condition = "BULLISH NIFTY, RISING VOLATILITY — CAUTION"
     combo_action = "WAIT — avoid treating the bullish index reading as a confirmed entry."
     dashboard_action = "Check NIFTY swing structure, VWAP, volume and option-chain positioning for confirmation."
 elif combo_index_signal == "SELL" and combo_vix_state == "FALLING":
@@ -272,18 +272,18 @@ elif combo_index_signal == "SELL" and combo_vix_state == "FALLING":
     dashboard_action = "Check whether price remains below VWAP and whether downside structure and volume persist."
 elif combo_index_signal == "MIXED" and combo_vix_state == "FALLING":
     combo_condition = "SIDEWAYS / CONSOLIDATING"
-    combo_action = "WAIT — avoid directional entries until the indices align."
+    combo_action = "WAIT — avoid directional entries until NIFTY direction aligns."
     dashboard_action = "Evaluate range strategies only if support, resistance, PCR and option liquidity validate them."
 elif combo_index_signal == "MIXED" and combo_vix_state == "RISING":
     combo_condition = "VOLATILE / UNSETTLED — REVERSAL RISK"
-    combo_action = "WAIT — avoid assuming a direction while indices disagree."
+    combo_action = "WAIT — avoid assuming a direction while NIFTY direction is mixed."
     dashboard_action = "Check for a confirmed breakout or breakdown; otherwise show NO TRADE."
 else:
     combo_condition = "MIXED / CHOPPY MARKET"
     combo_action = "WAIT — no clear directional edge."
     dashboard_action = "Continue monitoring; only rank a strategy if its own setup and risk checks pass."
 combo_direction = ("UNAVAILABLE" if market_preopen or market_closed else
-                  combo_index_signal if ((combo_index_signal == "BUY" and combo_vix_state == "FALLING") or (combo_index_signal == "SELL" and combo_vix_state == "RISING")) else "MIXED")
+                  combo_index_signal if combo_complete and combo_vix_state != "UNAVAILABLE" else "DATA UNAVAILABLE")
 combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction == "SELL" else "mixed"
 
 # Show exactly one of the nine live combinations on the card.
@@ -503,7 +503,7 @@ if opt:
         spot_now is not None and support_now is not None and resistance_now is not None
         and min(support_now, resistance_now) <= spot_now <= max(support_now, resistance_now)
     )
-    # Range-bound strategies require a mixed index basket, falling VIX,
+    # Range-bound strategies require mixed NIFTY conditions, falling VIX,
     # NIFTY WAIT, mixed futures and spot bounded by OI support/resistance.
     market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
     market_cards_fresh = market_cards_age <= 90
@@ -527,10 +527,10 @@ if opt:
     bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
     buy_pe_mode = bearish and vix_direction == "RISING"
     bear_put_mode = bearish and vix_direction in ("FALLING", "MIXED")
-    signal_title = ("BUY CE — FIVE INDICES BUY + VIX FALLING" if buy_ce_mode else
-                    "BULL CALL DEBIT SPREAD — FIVE INDICES BUY + VIX " + vix_direction if bull_call_mode else
-                    "BUY PE — FIVE INDICES SELL + VIX RISING" if buy_pe_mode else
-                    "BEAR PUT DEBIT SPREAD — FIVE INDICES SELL + VIX " + vix_direction if bear_put_mode else
+    signal_title = ("BUY CE — NIFTY BUY + VIX FALLING" if buy_ce_mode else
+                    "BULL CALL DEBIT SPREAD — NIFTY BUY + VIX " + vix_direction if bull_call_mode else
+                    "BUY PE — NIFTY SELL + VIX RISING" if buy_pe_mode else
+                    "BEAR PUT DEBIT SPREAD — NIFTY SELL + VIX " + vix_direction if bear_put_mode else
                     "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
                     "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
                     "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
@@ -720,13 +720,13 @@ if opt:
             build_ratio_backspread("PE")
         elif neutral:
             short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
-                short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
-                hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
-                hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
-                condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
-                condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
-                add_strategy("Iron Condor", condor_legs, condor_metrics,
-                             "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
+            short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+            hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
+            hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
+            condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
+            condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
+            add_strategy("Iron Condor", condor_legs, condor_metrics,
+                         "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
 
             # Protected ATM short straddle (Iron Butterfly).
             def find_atm_short(side):
