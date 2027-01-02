@@ -202,15 +202,29 @@ else:
     dashboard_action = "Continue monitoring; only rank a strategy if its own setup and risk checks pass."
 combo_direction = combo_index_signal if ((combo_index_signal == "BUY" and combo_vix_state == "FALLING") or (combo_index_signal == "SELL" and combo_vix_state == "RISING")) else "MIXED"
 combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction == "SELL" else "mixed"
+
+# Show exactly one of the nine live combinations on the card.
+combo_condition_map = {
+    ("BUY", "FALLING"): "STRONG BULLISH TREND",
+    ("BUY", "MIXED"): "BULLISH BIAS — WAIT",
+    ("BUY", "RISING"): "REVERSAL RISK",
+    ("MIXED", "FALLING"): "SIDEWAYS MARKET",
+    ("MIXED", "MIXED"): "CHOPPY MARKET",
+    ("MIXED", "RISING"): "VOLATILE MARKET — REVERSAL RISK",
+    ("SELL", "FALLING"): "BEARISH MOVE PAUSING",
+    ("SELL", "MIXED"): "BEARISH BIAS — WAIT",
+    ("SELL", "RISING"): "STRONG BEARISH TREND",
+}
+combo_condition = combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE")
 st.markdown(
     f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
-    '<div class="market-index-name">ALL INDICES + INDIA VIX · COMBINED MARKET DIRECTION</div>'
-    f'<div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div>'
-    f'<div class="market-index-meta">{combo_details}</div>'
-    f'<div class="market-index-meta"><b>MARKET CONDITION:</b> {combo_condition}</div>'
-    f'<div class="market-index-meta"><b>WHAT TO DO:</b> {combo_action}</div>'
-    f'<div class="market-index-meta"><b>DASHBOARD WILL:</b> {dashboard_action}</div>'
-    f'<div class="market-index-meta"><b>COMBINATION:</b> {combo_index_signal} · {combo_vix_state} · {combo_direction} · {combo_condition}</div></div>',
+    '<div class="market-index-name">ALL INDICES + INDIA VIX · LIVE COMBINATION</div>'
+    '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px">'
+    f'<div><div class="market-index-name">INDICES</div><div class="market-index-price" style="font-size:1.2rem">{combo_index_signal}</div></div>'
+    f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.2rem">{combo_vix_state}</div></div>'
+    f'<div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div></div>'
+    f'<div><div class="market-index-name">MARKET CONDITION</div><div class="market-index-state" style="font-size:.9rem">{combo_condition}</div></div>'
+    '</div></div>',
     unsafe_allow_html=True
 )
 
