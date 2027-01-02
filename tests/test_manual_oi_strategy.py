@@ -36,9 +36,11 @@ class ManualOIStrategyTests(unittest.TestCase):
                 "CE OI": 10000 + (strike - 22200) * 2, "CE Prev OI": 9000,
                 "CE Vol": 1000, "CE IV": 15, "CE LTP": max(20, 180 - distance / 4),
                 "CE Bid": max(19, 179 - distance / 4), "CE Ask": max(21, 181 - distance / 4),
+                "CE Bid Qty": 100, "CE Ask Qty": 100,
                 "PE OI": 10000 + (22200 - strike) * 2, "PE Prev OI": 9000,
                 "PE Vol": 1000, "PE IV": 15, "PE LTP": max(20, 180 - distance / 4),
                 "PE Bid": max(19, 179 - distance / 4), "PE Ask": max(21, 181 - distance / 4),
+                "PE Bid Qty": 100, "PE Ask Qty": 100,
             })
         return pd.DataFrame(rows)
 
@@ -54,6 +56,19 @@ class ManualOIStrategyTests(unittest.TestCase):
                 result = analyse_manual_oi_strategy(chain, 22200, direction, "2099-12-31")
                 self.assertEqual(result["status"], "ready")
                 self.assertEqual(result["best"]["name"], strategy)
+
+    def test_breakout_uses_defined_risk_long_straddle(self):
+        result = analyse_manual_oi_strategy(self.sample_chain(), 22200, "BREAKOUT", "2099-12-31")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["best"]["name"], "Long Straddle")
+        self.assertGreater(result["best"]["max_loss"], 0)
+        self.assertIsNone(result["best"]["max_profit"])
+
+    def test_missing_liquidity_data_rejects_candidate(self):
+        chain = self.sample_chain()
+        chain.loc[chain["Strike"] == 22200, "CE Bid Qty"] = None
+        result = analyse_manual_oi_strategy(chain, 22200, "BREAKOUT", "2099-12-31")
+        self.assertEqual(result["status"], "unavailable")
 
     def test_missing_iv_does_not_invent_pop(self):
         chain = self.sample_chain()
