@@ -43,13 +43,22 @@ market_preopen = now_ist.weekday() < 5 and not market_exchange_holiday and marke
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
 st.markdown("""
 <style>
-/* Consistent typography across Streamlit pages, widgets, tables and cards. */
-.stApp, .stApp *,
-.stApp [data-testid="stDataFrame"] *,
-.stApp [data-testid="stTable"] *,
-.stApp [data-baseweb] *,
-.stApp input, .stApp textarea, .stApp button, .stApp select {
+/* Consistent typography without overriding Streamlit's icon fonts. */
+.stApp {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea,
+.stApp button, .stApp select, .stApp [data-testid="stMetricValue"],
+.stApp [data-testid="stMetricLabel"], .stApp [data-testid="stMarkdownContainer"],
+.stApp [data-testid="stDataFrame"], .stApp [data-testid="stTable"] {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+}
+/* Preserve Material Symbols used for expanders, menus and widget controls. */
+.stApp .material-symbols-rounded,
+.stApp .material-symbols-outlined,
+.stApp [data-testid="stExpanderToggleIcon"],
+.stApp [data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"] {
+  font-family: "Material Symbols Rounded" !important;
 }
 :root {
   color-scheme: dark;
@@ -261,6 +270,9 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
         f'<div class="market-index-meta">Open {day_open:,.2f} · Prev {previous_close:,.2f}</div></div>')
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
+# Explicit separation is needed because custom HTML card grids do not always
+# contribute their full height to Streamlit's layout measurement on mobile.
+st.markdown('<div style="height:22px;width:100%;"></div>', unsafe_allow_html=True)
 
 
 # Standalone live Dhan WebSocket pressure card; isolated from all strategy logic.
