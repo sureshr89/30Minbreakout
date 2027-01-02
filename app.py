@@ -437,7 +437,68 @@ if opt:
             condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
             add_strategy("Iron Condor", condor_legs, condor_metrics,
                          "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
-            st.caption("Iron Butterfly and Short Strangle are not auto-recommended here: the current selector is designed for OI-wall-separated shorts and does not yet validate a true ATM short straddle or unlimited-risk naked legs.")
+
+            # Protected ATM short straddle (Iron Butterfly).
+            def find_atm_short(side):
+                cols = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask",
+                        f"{side} Vol", f"{side} OI", f"{side} Bid Qty", f"{side} Ask Qty", f"{side} Delta"]
+                if chain_for_sell is None or any(col not in chain_for_sell.columns for col in cols):
+                    return None
+                z = chain_for_sell[cols].copy()
+                for col in cols[1:]:
+                    z[col] = pd.to_numeric(z[col], errors="coerce")
+                z = z.dropna(subset=cols)
+                z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
+                      & (z[f"{side} Ask"] >= z[f"{side} Bid"])
+                      & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
+                      & (z[f"{side} Bid Qty"] > 0)
+                      & (z[f"{side} Delta"].abs().between(0.35, 0.65))]
+                mid = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
+                z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / mid.replace(0, pd.NA)
+                z = z[z["spread_pct"] <= 0.02]
+                if z.empty:
+                    return None
+                z["_atm"] = (z["Strike"] - float(spot_for_sell)).abs()
+                r = z.sort_values(["_atm", "spread_pct", f"{side} Bid Qty", f"{side} Vol"],
+                                  ascending=[True, True, False, False]).iloc[0]
+                return {"side":side,"role":"short","strike":float(r["Strike"]),
+                        "ltp":float(r[f"{side} LTP"]),"bid":float(r[f"{side} Bid"]),
+                        "ask":float(r[f"{side} Ask"]),"volume":int(r[f"{side} Vol"]),
+                        "oi":int(r[f"{side} OI"]),"bid_qty":int(r[f"{side} Bid Qty"]),
+                        "ask_qty":int(r[f"{side} Ask Qty"]),"delta":float(r[f"{side} Delta"]),
+                        "spread_pct":float(r["spread_pct"]*100)}
+
+            atm_ce, atm_pe = find_atm_short("CE"), find_atm_short("PE")
+            wing_ce = find_long_leg("CE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
+            wing_pe = find_long_leg("PE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
+            butterfly_legs = [atm_ce, wing_ce, atm_pe, wing_pe] if all([atm_ce, wing_ce, atm_pe, wing_pe]) else []
+            butterfly_metrics = build_credit_strategy(butterfly_legs) if butterfly_legs else None
+            add_strategy("Iron Butterfly", butterfly_legs, butterfly_metrics,
+                         "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
+
+            # Long volatility: buy both sides where the market is mixed and a
+            # directional or range-selling setup has not been confirmed.
+            straddle_ce = find_long_leg("CE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
+            straddle_pe = find_long_leg("PE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
+            if straddle_ce and straddle_pe:
+                debit = straddle_ce["ask"] + straddle_pe["ask"]
+                metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
+                           "breakeven":straddle_ce["strike"]+debit,
+                           "upper_be":straddle_ce["strike"]+debit,
+                           "lower_be":straddle_pe["strike"]-debit}
+                add_strategy("Long Straddle", [straddle_ce, straddle_pe], metrics,
+                             "Buy near-ATM CE and PE for a large move either way; premium decay and implied-volatility crush are important risks.", "long")
+
+            strangle_ce = find_long_leg("CE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
+            strangle_pe = find_long_leg("PE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
+            if strangle_ce and strangle_pe:
+                debit = strangle_ce["ask"] + strangle_pe["ask"]
+                metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
+                           "breakeven":strangle_ce["strike"]+debit,
+                           "upper_be":strangle_ce["strike"]+debit,
+                           "lower_be":strangle_pe["strike"]-debit}
+                add_strategy("Long Strangle", [strangle_ce, strangle_pe], metrics,
+                             "Buy OTM CE and PE for a larger-than-implied move; lower cost than a straddle but needs a larger move.", "long")
 
         # Keep every fully validated candidate for the current confirmed market
         # regime. Rank candidates instead of forcing one matrix-mapped strategy.
