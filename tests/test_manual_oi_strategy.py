@@ -83,7 +83,10 @@ class ManualOIStrategyTests(unittest.TestCase):
         chain = self.sample_chain()
         chain.loc[chain["Strike"] == 22200, "CE Bid Qty"] = None
         result = analyse_manual_oi_strategy(chain, 22200, "BREAKOUT", "2099-12-31")
-        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["status"], "ready")
+        names = {item["name"] for item in result["ranked"]}
+        self.assertNotIn("Long Straddle", names)
+        self.assertNotIn("Long Call", names)
 
     def test_missing_iv_does_not_invent_pop(self):
         chain = self.sample_chain()
