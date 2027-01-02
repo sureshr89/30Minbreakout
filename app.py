@@ -806,8 +806,8 @@ if opt:
                 z = z.dropna(subset=cols)
                 z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
                       & (z[f"{side} Ask"] >= z[f"{side} Bid"])
-                      & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
-                      & (z[f"{side} Bid Qty"] > 0)
+                      & (z[f"{side} Vol"] >= MIN_OPTION_VOLUME) & (z[f"{side} OI"] >= MIN_OPTION_OI)
+                      & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)
                       & (z[f"{side} Delta"].abs().between(0.35, 0.65))]
                 mid = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
                 z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / mid.replace(0, pd.NA)
