@@ -265,7 +265,7 @@ def render_live_pressure_card():
             f'Unclassified {snapshot["neutral_volume"]:,.0f} · '
             f'Last update {snapshot["last_update"].strftime("%H:%M:%S")} IST'
         )
-        st.caption("Live estimate: cumulative-volume increments classified by LTP tick rule. Not exchange-confirmed aggressor-side volume.")
+        st.caption("Live estimate: bid/ask quote test first, tick-rule fallback. Only increments matching LTQ are classified; other volume stays unclassified. Not exchange-confirmed aggressor-side volume.")
     except Exception as exc:
         st.warning(f"Live buyer/seller pressure unavailable: {type(exc).__name__}: {exc}")
     st.caption("Display-only. This feed does not affect market direction, strategy selection, entry confirmation or trading signals.")
