@@ -219,7 +219,7 @@ for label in ["NIFTY", "INDIA VIX"]:
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
-# Combined market direction: all five indices plus the VIX filter.
+# NIFTY direction plus India VIX volatility context.
 combo_labels = ["NIFTY"]
 combo_states = {}
 combo_complete = True
@@ -491,11 +491,11 @@ if opt:
         future_confirm_signal = "UNAVAILABLE"
         future_confirm_reason = f"{type(future_exc).__name__}: {future_exc}"
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
-    # The five-index/VIX matrix selects the strategy family. NIFTY's own
-    # completed-candle signal remains a required price-action confirmation.
-    bullish = (five_index_signal == "BUY"
+    # NIFTY spot and futures determine direction; India VIX selects the
+    # preferred strategy family without overriding price-action confirmation.
+    bullish = (five_index_signal == "BUY" and vix_filter_available
                and future_confirm_signal == "BUY" and sig.startswith("BUY CE") and entry_window_open)
-    bearish = (five_index_signal == "SELL"
+    bearish = (five_index_signal == "SELL" and vix_filter_available
                and future_confirm_signal == "SELL" and sig.startswith("BUY PE") and entry_window_open)
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
@@ -535,7 +535,7 @@ if opt:
                     "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
                     "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
                     "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
-                    "WAIT — FIVE-INDEX / NIFTY PRICE ACTION NOT CONFIRMED")
+                    "WAIT — NIFTY PRICE ACTION NOT CONFIRMED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
     chain_for_sell = st.session_state.get("option_chain_master")
     spot_for_sell = opt.get("spot")
@@ -674,7 +674,7 @@ if opt:
             if debit <= 0 or debit >= min(lower_width,upper_width): return
             legs = [dict(lower,quantity=1),dict(middle,role="short",quantity=2),dict(upper,quantity=1)]
             metrics = {"net_debit":debit,"max_loss":debit,
-                       "max_profit":lower_width-debit,
+                       "max_profit":min(lower_width,upper_width)-debit,
                        "breakeven":lower["strike"]+debit,
                        "upper_be":middle["strike"]+lower_width-debit}
             add_strategy("Long Call Butterfly (1:2:1)", legs, metrics,
