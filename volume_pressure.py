@@ -34,6 +34,9 @@ def calculate_three_minute_pressure(candles, now=None):
     if bars.empty:
         raise RuntimeError("Waiting for completed one-minute NIFTY futures candles.")
     latest = bars.index[-1]
+    # Never carry tick direction across an overnight/session boundary.
+    bars = bars[bars.index.date == latest.date()]
+    latest = bars.index[-1]
     elapsed = latest.hour * 60 + latest.minute - (9 * 60 + 15)
     bucket_minute = 9 * 60 + 15 + (elapsed // 3) * 3
     start = latest.normalize() + pd.Timedelta(minutes=bucket_minute)
