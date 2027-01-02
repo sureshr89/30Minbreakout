@@ -884,3 +884,220 @@ def prepare_historical_swing_levels(candles, reference_price, lookback_sessions=
                              "APPROACHING" if abs(price-level) <= max(10, price*0.0005) else "WAITING")
                 result[state_key] = state
     return result
+
+
+def _manual_oi_num(value):
+    try:
+        number = float(value)
+        return number if pd.notna(number) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _manual_normal_cdf(value):
+    import math
+    return 0.5 * (1.0 + math.erf(float(value) / (2.0 ** 0.5)))
+
+
+def _manual_expiry_pop(spot, breakevens, iv_pct, years):
+    import math
+    if not iv_pct or iv_pct <= 0 or years <= 0:
+        return None
+    sigma = iv_pct / 100.0
+    drift = -0.5 * sigma * sigma * years
+    deviation = sigma * math.sqrt(years)
+
+    def below(level):
+        if level <= 0:
+            return 0.0
+        z = (math.log(level / spot) - drift) / deviation
+        return _manual_normal_cdf(z)
+
+    if len(breakevens) == 1:
+        be = breakevens[0]
+        return below(be) if be < spot else 1.0 - below(be)
+    lower, upper = sorted(breakevens[:2])
+    return max(0.0, min(1.0, below(lower) + 1.0 - below(upper)))
+
+
+def analyse_manual_oi_strategy(chain, spot, direction, expiry):
+    """Rank OI-placed defined-risk credit spreads using IV-implied expiry POP."""
+    if chain is None or chain.empty or spot is None or float(spot) <= 0:
+        return {"status": "unavailable", "reason": "A valid live option chain and underlying price are required."}
+
+    x = chain.copy()
+    x["Strike"] = pd.to_numeric(x["Strike"], errors="coerce")
+    for side in ("CE", "PE"):
+        for suffix in ("OI", "Prev OI", "Vol", "IV", "LTP", "Bid", "Ask"):
+            col = f"{side} {suffix}"
+            if col not in x:
+                x[col] = float("nan")
+            x[col] = pd.to_numeric(x[col], errors="coerce")
+    x = x.dropna(subset=["Strike"]).sort_values("Strike").reset_index(drop=True)
+    if len(x) < 5:
+        return {"status": "unavailable", "reason": "Too few option strikes for a defined-risk spread."}
+
+    x["CE OI Change"] = x["CE OI"] - x["CE Prev OI"]
+    x["PE OI Change"] = x["PE OI"] - x["PE Prev OI"]
+    total_ce = float(x["CE OI"].fillna(0).sum())
+    total_pe = float(x["PE OI"].fillna(0).sum())
+    pcr = total_pe / total_ce if total_ce > 0 else None
+
+    atm_idx = (x["Strike"] - float(spot)).abs().idxmin()
+    atm = x.loc[atm_idx]
+    atm_strike = float(atm["Strike"])
+    atm_ivs = [v for v in (_manual_oi_num(atm["CE IV"]), _manual_oi_num(atm["PE IV"])) if v and v > 0]
+    atm_iv = sum(atm_ivs) / len(atm_ivs) if atm_ivs else None
+    ce_ltp, pe_ltp = _manual_oi_num(atm["CE LTP"]), _manual_oi_num(atm["PE LTP"])
+    atm_straddle = ce_ltp + pe_ltp if ce_ltp is not None and pe_ltp is not None else None
+
+    pain = []
+    for settlement in x["Strike"]:
+        call_pain = ((settlement - x["Strike"]).clip(lower=0) * x["CE OI"].fillna(0)).sum()
+        put_pain = ((x["Strike"] - settlement).clip(lower=0) * x["PE OI"].fillna(0)).sum()
+        pain.append(float(call_pain + put_pain))
+    max_pain = float(x.loc[int(pd.Series(pain).idxmin()), "Strike"]) if pain else None
+
+    below, above = x[x["Strike"] < float(spot)], x[x["Strike"] > float(spot)]
+    support = float(below.loc[below["PE OI"].idxmax(), "Strike"]) if not below.empty and below["PE OI"].fillna(0).max() > 0 else None
+    resistance = float(above.loc[above["CE OI"].idxmax(), "Strike"]) if not above.empty and above["CE OI"].fillna(0).max() > 0 else None
+
+    warnings = []
+    if atm_iv is None:
+        warnings.append("ATM IV unavailable; probability of profit is not calculated.")
+    if "CE Intraday OI Change" not in x or "PE Intraday OI Change" not in x:
+        warnings.append("Intraday OI baseline is unavailable. Previous-session OI is not treated as live buildup.")
+    years = max(60.0, (pd.Timestamp(str(expiry)[:10] + " 15:30:00", tz="Asia/Kolkata") -
+                        pd.Timestamp.now(tz="Asia/Kolkata")).total_seconds()) / (365 * 24 * 60 * 60)
+    strikes = sorted(set(float(v) for v in x["Strike"]))
+    ranked = []
+
+    def option_quote(side, strike):
+        match = x.loc[x["Strike"] == float(strike)]
+        if match.empty:
+            return None
+        row = match.iloc[0]
+        bid = _manual_oi_num(row[f"{side} Bid"])
+        ask = _manual_oi_num(row[f"{side} Ask"])
+        ltp = _manual_oi_num(row[f"{side} LTP"])
+        volume = _manual_oi_num(row[f"{side} Vol"])
+        oi = _manual_oi_num(row[f"{side} OI"])
+        if bid is None or ask is None or ltp is None or bid <= 0 or ask < bid or ltp <= 0:
+            return None
+        mid = (bid + ask) / 2.0
+        spread_pct = (ask - bid) / mid * 100 if mid > 0 else 999
+        if spread_pct > 8 or (volume is not None and volume <= 0) or (oi is not None and oi <= 0):
+            return None
+        return mid
+
+    def add_credit_spread(title, side, short_k, hedge_k, rationale):
+        short_mid = option_quote(side, short_k)
+        hedge_mid = option_quote(side, hedge_k)
+        if short_mid is None or hedge_mid is None:
+            return
+        credit = short_mid - hedge_mid
+        width = abs(short_k - hedge_k)
+        max_loss = width - credit
+        if credit <= 0 or credit >= width or max_loss <= 0:
+            return
+        breakeven = short_k - credit if side == "PE" else short_k + credit
+        pop = _manual_expiry_pop(float(spot), [breakeven], atm_iv, years)
+        if pop is None or credit / max_loss < 0.08:
+            return
+        ranked.append({
+            "name": title, "max_profit": credit, "max_loss": max_loss,
+            "breakevens": [breakeven], "pop_pct": pop * 100,
+            "reward_risk": credit / max_loss,
+            "legs_text": f"Sell {side} {short_k:.0f} · Buy {side} {hedge_k:.0f} · Net credit ≈ {credit:.2f} points",
+            "rationale": rationale + f" Modelled reward/risk {credit / max_loss:.2f}:1; midpoint quotes.",
+            "assumptions": "POP is an IV-implied expiry estimate under a lognormal, zero-drift and constant-volatility model. Not backtested or guaranteed; excludes charges, slippage, IV skew changes and early exits. Values are per underlying unit before lot multiplier."
+        })
+
+    if direction == "BUY SIDE":
+        candidates = x[x["Strike"] < float(spot)]
+        for _, row in candidates.iterrows():
+            k = float(row["Strike"])
+            if support is not None and k > support:
+                continue
+            idx = strikes.index(k)
+            if idx > 0:
+                add_credit_spread("Bull Put Credit Spread", "PE", k, strikes[idx - 1],
+                                  "Manually selected BUY side; short put placed at or below the largest Put OI support.")
+    elif direction == "SELL SIDE":
+        candidates = x[x["Strike"] > float(spot)]
+        for _, row in candidates.iterrows():
+            k = float(row["Strike"])
+            if resistance is not None and k < resistance:
+                continue
+            idx = strikes.index(k)
+            if idx < len(strikes) - 1:
+                add_credit_spread("Bear Call Credit Spread", "CE", k, strikes[idx + 1],
+                                  "Manually selected SELL side; short call placed at or above the largest Call OI resistance.")
+    elif direction == "NEUTRAL SIDE":
+        puts = x[x["Strike"] < float(spot)].sort_values("Strike", ascending=False)
+        calls = x[x["Strike"] > float(spot)].sort_values("Strike")
+        for _, prow in puts.iterrows():
+            pk = float(prow["Strike"])
+            if support is not None and pk > support:
+                continue
+            pi = strikes.index(pk)
+            if pi == 0:
+                continue
+            pl = strikes[pi - 1]
+            pshort, phedge = option_quote("PE", pk), option_quote("PE", pl)
+            if pshort is None or phedge is None:
+                continue
+            pcredit, pwidth = pshort - phedge, pk - pl
+            if pcredit <= 0 or pcredit >= pwidth:
+                continue
+            for _, crow in calls.iterrows():
+                ck = float(crow["Strike"])
+                if resistance is not None and ck < resistance:
+                    continue
+                ci = strikes.index(ck)
+                if ci >= len(strikes) - 1:
+                    continue
+                cl = strikes[ci + 1]
+                cshort, chedge = option_quote("CE", ck), option_quote("CE", cl)
+                if cshort is None or chedge is None:
+                    continue
+                ccredit, cwidth = cshort - chedge, cl - ck
+                if ccredit <= 0 or ccredit >= cwidth:
+                    continue
+                credit = pcredit + ccredit
+                max_loss = max(pwidth, cwidth) - credit
+                if max_loss <= 0:
+                    continue
+                lower_be, upper_be = pk - credit, ck + credit
+                pop = _manual_expiry_pop(float(spot), [lower_be, upper_be], atm_iv, years)
+                if pop is None or credit / max_loss < 0.08:
+                    continue
+                ranked.append({
+                    "name": "Iron Condor", "max_profit": credit, "max_loss": max_loss,
+                    "breakevens": [lower_be, upper_be], "pop_pct": pop * 100,
+                    "reward_risk": credit / max_loss,
+                    "legs_text": f"Sell PE {pk:.0f} · Buy PE {pl:.0f} · Sell CE {ck:.0f} · Buy CE {cl:.0f} · Net credit ≈ {credit:.2f} points",
+                    "rationale": "Neutral iron condor outside the largest Put and Call OI concentrations.",
+                    "assumptions": "POP is IV-implied under a lognormal terminal-price model using constant ATM IV. Excludes charges, slippage, IV skew changes and early exits; per underlying unit."
+                })
+    else:
+        return {"status": "unavailable", "reason": "Choose BUY SIDE, SELL SIDE or NEUTRAL SIDE."}
+
+    if not ranked:
+        return {"status": "unavailable", "reason": "No candidate passed live quote, liquidity, IV and minimum reward/risk checks. No trade is preferable to a forced recommendation."}
+    ranked.sort(key=lambda item: (item["pop_pct"], item["reward_risk"], item["max_profit"]), reverse=True)
+    diagnostics = {
+        "pcr": pcr, "atm_strike": atm_strike, "atm_iv": atm_iv,
+        "atm_straddle": atm_straddle, "max_pain": max_pain,
+        "support": support, "resistance": resistance,
+        "ce_oi_change": float(x["CE OI Change"].fillna(0).sum()),
+        "pe_oi_change": float(x["PE OI Change"].fillna(0).sum()),
+        "interpretation": "; ".join([
+            f"OI PCR {pcr:.2f}" if pcr is not None else "OI PCR unavailable",
+            f"Put OI support {support:.0f}" if support is not None else "Put OI support unavailable",
+            f"Call OI resistance {resistance:.0f}" if resistance is not None else "Call OI resistance unavailable",
+            f"Max pain {max_pain:.0f}" if max_pain is not None else "Max pain unavailable"
+        ]),
+        "warnings": warnings
+    }
+    return {"status": "ready", "best": ranked[0], "ranked": ranked, "diagnostics": diagnostics}
