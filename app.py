@@ -270,6 +270,7 @@ market_rows = [
 market_lookup = {(idx, vix): (signal, condition, strategies)
                  for idx, vix, signal, condition, strategies in market_rows}
 active_result = market_lookup.get(active_combo) if active_combo else None
+active_combo_number = next((i for i, row in enumerate(market_rows, start=1) if (row[0], row[1]) == active_combo), None)
 
 if market_preopen or market_closed:
     card_signal = "UNAVAILABLE"
@@ -298,6 +299,7 @@ st.markdown("""
 card_seventh_html = f"""
 <div class="market-index-card {card_css}" style="margin-top:10px;min-height:0">
   <div class="market-index-name">ALL FIVE INDICES + INDIA VIX · LIVE MARKET CONDITION</div>
+  <div class="market-index-name" style="margin-top:8px">ACTIVE COMBINATION: {_html_escape(f"{active_combo_number} / 9" if active_combo_number else "UNAVAILABLE")}</div>
   <div class="combo-summary">
     <div><div class="market-index-name">FIVE-INDEX ALIGNMENT</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(all_indices_signal)}</div></div>
     <div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(vix_direction)}</div></div>
