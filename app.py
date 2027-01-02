@@ -224,6 +224,54 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
+
+# Standalone live Dhan WebSocket pressure card; isolated from all strategy logic.
+from live_volume_pressure import get_live_pressure_feed
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_nifty_pressure_contract():
+    return resolve_near_future("NIFTY", "NSE", "FUTIDX")
+
+@st.fragment(run_every="2s")
+def render_live_pressure_card():
+    st.markdown("### LIVE 3-MINUTE BUYER / SELLER PRESSURE · NIFTY FUTURES")
+    if market_preopen or market_closed:
+        st.info("Live pressure feed starts during NSE market hours.")
+        return
+    try:
+        pressure_future = get_nifty_pressure_contract()
+        client_id = st.secrets.get("DHAN_CLIENT_ID", "")
+        token = st.secrets.get("DHAN_ACCESS_TOKEN", "")
+        if not client_id or not token:
+            raise RuntimeError("Dhan credentials are missing from Streamlit Secrets.")
+        feed = get_live_pressure_feed(str(pressure_future["security_id"]), client_id, token)
+        snapshot = feed.snapshot()
+        if snapshot is None:
+            st.info(feed.status or "Connecting to Dhan live market feed; waiting for the first volume update.")
+            return
+        p1, p2, p3 = st.columns(3)
+        p1.metric("Estimated buy volume", f'{snapshot["buy_volume"]:,.0f}')
+        p2.metric("Estimated sell volume", f'{snapshot["sell_volume"]:,.0f}')
+        p3.metric("Estimated net delta", f'{snapshot["delta"]:+,.0f}')
+        if snapshot["classified_volume"]:
+            st.progress(
+                min(max(snapshot["buy_pct"] / 100.0, 0.0), 1.0),
+                text=f'Buyer pressure {snapshot["buy_pct"]:.1f}% · Seller pressure {snapshot["sell_pct"]:.1f}%'
+            )
+        st.caption(
+            f'Live 3-minute window: {snapshot["start"].strftime("%H:%M:%S")}–'
+            f'{snapshot["end"].strftime("%H:%M:%S")} IST · '
+            f'Volume {snapshot["total_volume"]:,.0f} · '
+            f'Unclassified {snapshot["neutral_volume"]:,.0f} · '
+            f'Last update {snapshot["last_update"].strftime("%H:%M:%S")} IST'
+        )
+        st.caption("Live estimate: bid/ask quote test first, tick-rule fallback. Only increments matching LTQ are classified; other volume stays unclassified. Not exchange-confirmed aggressor-side volume.")
+    except Exception as exc:
+        st.warning(f"Live buyer/seller pressure unavailable: {type(exc).__name__}: {exc}")
+    st.caption("Display-only. This feed does not affect market direction, strategy selection, entry confirmation or trading signals.")
+
+render_live_pressure_card()
+
 # Seventh card: strict five-index alignment + India VIX, with the agreed nine-row guide.
 INDEX_SIGNAL_NAMES = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
 index_states = {}
