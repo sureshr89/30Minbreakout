@@ -38,17 +38,18 @@ market_preopen = now_ist.weekday() < 5 and not market_exchange_holiday and marke
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
 st.markdown("""
 <style>
-:root { color-scheme: dark; }
-.stApp { background: radial-gradient(ellipse at 15% 0%, #14243a 0%, #0a1220 48%, #080e19 100%); color: #e8eef8; }
-.block-container { max-width: 1500px; padding: 2.4rem 1rem 4.5rem; }
-.stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .75rem !important; }
-.stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .35rem !important; }
-p, li { line-height: 1.55 !important; }
-[data-testid="stDataFrame"] { margin-top: .5rem; margin-bottom: 1rem; }
+:root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; }
+.stApp { background: radial-gradient(ellipse at 15% 0%, #14243a 0%, #0a1220 48%, #080e19 100%); color: #e8eef8; font-family: inherit; font-size: 14px; }
+.stApp, .stApp * { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.block-container { max-width: 1500px; padding: 1.5rem 1rem 2.5rem; }
+.stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .4rem !important; }
+.stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .12rem !important; }
+.stMarkdown p, .stMarkdown li, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { font-size: 14px !important; line-height: 1.35 !important; }
+p, li, label, input, textarea, button, [data-testid="stMetricValue"], [data-testid="stMetricLabel"] { line-height: 1.35 !important; }
+[data-testid="stDataFrame"] { margin-top: .25rem; margin-bottom: .45rem; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25 !important; margin-top: .25rem !important; margin-bottom: .25rem !important; }
 h1 { font-size: 1.8rem !important; font-weight: 850 !important; color: #f5f8ff; margin: 0 !important; }
-[data-testid="stHeadingWithActionElements"]:has(h1) { margin-bottom: 0 !important; padding-bottom: 0 !important; }
-h3 { margin: 0 0 .45rem !important; }
-[data-testid="stHeadingWithActionElements"]:has(h3) { margin-top: 0 !important; padding-top: 0 !important; }
+[data-testid="stHeadingWithActionElements"]:has(h1), [data-testid="stHeadingWithActionElements"]:has(h3) { margin: 0 !important; padding: 0 !important; }
 .market-index-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .market-index-card { border: 1px solid #344760; border-radius: 12px; padding: 11px 12px; min-height: 112px; background: linear-gradient(145deg,#14243a,#101b2b); min-width: 0; }
 .market-index-card.green { border: 1.5px solid #20f078; background: linear-gradient(145deg,#123c30,#102a29); animation: marketGreenBlink 1.35s infinite; }
@@ -67,13 +68,11 @@ h3 { margin: 0 0 .45rem !important; }
 .market-index-meta { color: #9aabc2; font-size: .68rem; line-height: 1.5; margin-top: 7px; }
 .prayer { margin-top: 1.5rem; padding: .9rem .6rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); }
 @media (max-width: 700px) {
-  .block-container { padding: 2.8rem .65rem 4.5rem !important; }
-  .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .6rem !important; }
-  .stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .25rem !important; }
-  h1 { font-size: 1.45rem !important; margin: 0 !important; line-height: 1.2 !important; }
-  [data-testid="stHeadingWithActionElements"]:has(h1) { margin-top: 0 !important; margin-bottom: 0 !important; padding-bottom: 0 !important; }
-  h3 { margin: 0 0 .35rem !important; }
-  [data-testid="stHeadingWithActionElements"]:has(h3) { margin-top: 0 !important; padding-top: 0 !important; }
+  .block-container { padding: 1rem .65rem 2rem !important; }
+  .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .35rem !important; }
+  .stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .1rem !important; }
+  h1 { font-size: 1.8rem !important; margin: 0 !important; line-height: 1.25 !important; }
+  [data-testid="stHeadingWithActionElements"]:has(h1), [data-testid="stHeadingWithActionElements"]:has(h3) { margin: 0 !important; padding: 0 !important; }
   .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .live-combo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .market-index-card { padding: 9px 8px; min-height: 92px; border-radius: 10px; }
@@ -284,7 +283,7 @@ analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
 if (not market_preopen and not market_closed) and (analysis_due or manual_refresh) and (
     manual_refresh
     or st.session_state.get("option_analysis_slot") != analysis_slot
-    or time.time() - st.session_state.get("option_analysis_at", 0) >= 180
+    or time.time() - st.session_state.get("option_analysis_at", 0) >= 60
 ):
     try:
         dhan = connect()
@@ -363,9 +362,9 @@ def build_credit_strategy(legs):
 
 opt = st.session_state.get("option_analysis")
 option_age_seconds = (time.time() - st.session_state.get("option_analysis_fetched_at", 0)) if opt else None
-if opt and (option_age_seconds is None or option_age_seconds > 240):
+if opt and (option_age_seconds is None or option_age_seconds > 90):
     opt = None
-    st.warning("Strategy signal hidden: option-chain/market analysis is older than 4 minutes. Press Refresh for fresh data.")
+    st.warning("Strategy signal hidden: option-chain/market analysis is older than 90 seconds. Press Refresh for fresh data.")
 if opt:
     sig = opt.get("signal", "WAIT")
     market_data = st.session_state.get("market_cards_data", {})
@@ -455,9 +454,26 @@ if opt:
         spot_now is not None and support_now is not None and resistance_now is not None
         and min(support_now, resistance_now) <= spot_now <= max(support_now, resistance_now)
     )
-    # No neutral strategy is recommended when the common indices + VIX
-    # direction filter is not aligned; wait rather than bypassing confirmation.
-    neutral = False
+    # Range-bound strategies require a mixed index basket, falling VIX,
+    # NIFTY WAIT, mixed futures and spot bounded by OI support/resistance.
+    market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
+    market_cards_fresh = market_cards_age <= 90
+    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
+    neutral = bool(
+        entry_window_open and market_cards_fresh and option_data_fresh
+        and indices_complete and five_index_signal == "NEUTRAL"
+        and vix_direction == "FALLING" and future_confirm_signal == "MIXED"
+        and sig == "WAIT" and neutral_range
+        and pcr_now is not None and support_now is not None and resistance_now is not None
+        and support_now < spot_now < resistance_now
+    )
+    # A VIX uptick alone cannot qualify a long-volatility trade. Event calendar,
+    # IV history/percentile and realised-vs-implied move data are not integrated.
+    volatile = bool(
+        entry_window_open and market_cards_fresh and option_data_fresh
+        and indices_complete and five_index_signal == "NEUTRAL"
+        and vix_direction == "RISING" and sig == "WAIT"
+    )
     buy_ce_mode = bullish and vix_direction == "FALLING"
     bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
     buy_pe_mode = bearish and vix_direction == "RISING"
@@ -466,7 +482,8 @@ if opt:
                     "BULL CALL DEBIT SPREAD — FIVE INDICES BUY + VIX " + vix_direction if bull_call_mode else
                     "BUY PE — FIVE INDICES SELL + VIX RISING" if buy_pe_mode else
                     "BEAR PUT DEBIT SPREAD — FIVE INDICES SELL + VIX " + vix_direction if bear_put_mode else
-                    "IRON CONDOR CANDIDATE — NEUTRAL + VIX " + vix_direction if neutral else
+                    "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
+                    "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
                     "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
                     "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
                     "WAIT — FIVE-INDEX / NIFTY PRICE ACTION NOT CONFIRMED")
@@ -499,17 +516,17 @@ if opt:
         f'<div style="font-size:1.05rem;font-weight:850;color:{signal_color};margin:7px 0;">{signal_title}</div>'
         f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
         unsafe_allow_html=True)
-    if bullish or bearish or neutral:
+    if bullish or bearish or neutral or volatile:
         # Display the complete strategy menu for the active direction. Only strategies
         # with fully validated live legs are eligible for ranking; others are explained.
         strategy_menu = []
-        direction = "BULLISH" if bullish else ("BEARISH" if bearish else "NEUTRAL")
+        direction = "BULLISH" if bullish else ("BEARISH" if bearish else "NEUTRAL" if neutral else "VOLATILE")
 
-        def find_long_leg(side, target_delta=0.50, min_delta=0.35, max_delta=0.70):
+        def find_long_leg(side, target_delta=0.50, min_delta=0.35, max_delta=0.70, min_strike=None, max_strike=None, exclude_strikes=None):
             if chain_for_sell is None or chain_for_sell.empty:
                 return None
             cols = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask",
-                    f"{side} Vol", f"{side} OI", f"{side} Ask Qty", f"{side} Delta"]
+                    f"{side} Vol", f"{side} OI", f"{side} Bid Qty", f"{side} Ask Qty", f"{side} Delta"]
             if any(c not in chain_for_sell.columns for c in cols):
                 return None
             z = chain_for_sell[cols].copy()
@@ -519,12 +536,15 @@ if opt:
             z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
                   & (z[f"{side} Ask"] >= z[f"{side} Bid"])
                   & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
-                  & (z[f"{side} Ask Qty"] > 0)
+                  & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)
                   & (z[f"{side} Delta"].abs().between(min_delta, max_delta))]
             if side == "CE":
                 z = z[z["Strike"] >= float(spot_for_sell)]
             else:
                 z = z[z["Strike"] <= float(spot_for_sell)]
+            if min_strike is not None: z = z[z["Strike"] >= float(min_strike)]
+            if max_strike is not None: z = z[z["Strike"] <= float(max_strike)]
+            if exclude_strikes: z = z[~z["Strike"].isin([float(v) for v in exclude_strikes])]
             if z.empty:
                 return None
             z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / ((z[f"{side} Ask"] + z[f"{side} Bid"]) / 2)
@@ -538,7 +558,7 @@ if opt:
             return {"side": side, "role": "long", "strike": float(r["Strike"]),
                     "ltp": float(r[f"{side} LTP"]), "bid": float(r[f"{side} Bid"]),
                     "ask": float(r[f"{side} Ask"]), "volume": int(r[f"{side} Vol"]),
-                    "oi": int(r[f"{side} OI"]), "bid_qty": 0,
+                    "oi": int(r[f"{side} OI"]), "bid_qty": int(r[f"{side} Bid Qty"]),
                     "ask_qty": int(r[f"{side} Ask Qty"]),
                     "delta": float(r[f"{side} Delta"]),
                     "spread_pct": float(r["spread_pct"] * 100)}
@@ -562,6 +582,55 @@ if opt:
                 strategy_menu.append({"name": name, "legs": legs, "metrics": metrics,
                                       "reason": reason, "kind": kind})
 
+        def build_ratio_backspread(side):
+            # 1 short nearer-ATM option + 2 farther-OTM long options, same expiry.
+            short = liquid_option_leg(chain_for_sell, side, spot_for_sell, "short")
+            if not short: return
+            if side == "CE":
+                long = find_long_leg(side, 0.20, 0.10, 0.30, min_strike=short["strike"] + 0.01)
+            else:
+                long = find_long_leg(side, 0.20, 0.10, 0.30, max_strike=short["strike"] - 0.01)
+            if not long: return
+            net_debit = 2 * long["ask"] - short["bid"]
+            if net_debit <= 0: return
+            width = abs(long["strike"] - short["strike"])
+            if side == "CE":
+                max_loss = width + net_debit
+                metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":None,
+                           "breakeven":2*long["strike"] - short["strike"] + net_debit}
+                name = "Call Ratio Backspread (1:2)"
+                reason = "Sell 1 nearer-OTM call and buy 2 farther-OTM calls. Upside profit is theoretically unlimited; downside risk is limited to the premium debit and the spread valley."
+            else:
+                max_profit = max(0.0, 2 * long["strike"] - short["strike"] - net_debit)
+                max_loss = width + net_debit
+                metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":max_profit,
+                           "breakeven":2 * long["strike"] - short["strike"] - net_debit,
+                           "upper_be":short["strike"] + net_debit}
+                name = "Put Ratio Backspread (1:2)"
+                reason = "Sell 1 nearer-OTM put and buy 2 farther-OTM puts. Maximum downside payoff is capped by the underlying reaching zero; verify the calculated worst-case loss."
+            legs = [dict(short, quantity=1), dict(long, quantity=2)]
+            add_strategy(name, legs, metrics, reason, "backspread")
+
+        def build_long_call_butterfly():
+            lower = find_long_leg("CE", 0.35, 0.25, 0.45)
+            if not lower: return
+            middle = find_long_leg("CE", 0.50, 0.40, 0.60, min_strike=lower["strike"] + 0.01)
+            if not middle: return
+            upper = find_long_leg("CE", 0.20, 0.10, 0.30, min_strike=middle["strike"] + 0.01)
+            if not upper: return
+            lower_width, upper_width = middle["strike"]-lower["strike"], upper["strike"]-middle["strike"]
+            if lower_width <= 0 or upper_width <= 0: return
+            if abs(lower_width-upper_width) / max(lower_width,upper_width) > 0.15: return
+            debit = lower["ask"] + upper["ask"] - 2*middle["bid"]
+            if debit <= 0 or debit >= min(lower_width,upper_width): return
+            legs = [dict(lower,quantity=1),dict(middle,role="short",quantity=2),dict(upper,quantity=1)]
+            metrics = {"net_debit":debit,"max_loss":debit,
+                       "max_profit":lower_width-debit,
+                       "breakeven":lower["strike"]+debit,
+                       "upper_be":middle["strike"]+lower_width-debit}
+            add_strategy("Long Call Butterfly (1:2:1)", legs, metrics,
+                         "Buy 1 lower-strike call, sell 2 middle-strike calls and buy 1 higher-strike call. Same expiry, near-symmetric wings and defined debit risk.", "debit")
+
         if bullish:
             short = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
             hedge = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short["strike"]) if short else None
@@ -580,6 +649,7 @@ if opt:
             debit_metrics = debit_spread_metrics(long, short_call)
             add_strategy("Bull Call Debit Spread", [long, short_call] if long and short_call else [], debit_metrics,
                          "Defined-risk bullish debit spread; requires both a liquid long call and a farther-OTM short call.", "debit")
+            build_ratio_backspread("CE")
         elif bearish:
             short = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
             hedge = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short["strike"]) if short else None
@@ -598,15 +668,17 @@ if opt:
             debit_metrics = debit_spread_metrics(long, short_put)
             add_strategy("Bear Put Debit Spread", [long, short_put] if long and short_put else [], debit_metrics,
                          "Defined-risk bearish debit spread; requires a liquid long put and a farther-OTM short put.", "debit")
+            build_ratio_backspread("PE")
         elif neutral:
-            short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
-            short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
-            hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
-            hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
-            condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
-            condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
-            add_strategy("Iron Condor", condor_legs, condor_metrics,
-                         "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
+            if neutral:
+                short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+                short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+                hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
+                hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
+                condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
+                condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
+                add_strategy("Iron Condor", condor_legs, condor_metrics,
+                             "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
 
             # Protected ATM short straddle (Iron Butterfly).
             def find_atm_short(side):
@@ -638,19 +710,21 @@ if opt:
                         "ask_qty":int(r[f"{side} Ask Qty"]),"delta":float(r[f"{side} Delta"]),
                         "spread_pct":float(r["spread_pct"]*100)}
 
-            atm_ce, atm_pe = find_atm_short("CE"), find_atm_short("PE")
-            wing_ce = find_long_leg("CE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
-            wing_pe = find_long_leg("PE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
-            butterfly_legs = [atm_ce, wing_ce, atm_pe, wing_pe] if all([atm_ce, wing_ce, atm_pe, wing_pe]) else []
-            butterfly_metrics = build_credit_strategy(butterfly_legs) if butterfly_legs else None
-            add_strategy("Iron Butterfly", butterfly_legs, butterfly_metrics,
-                         "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
+            if neutral:
+                atm_ce, atm_pe = find_atm_short("CE"), find_atm_short("PE")
+                wing_ce = find_long_leg("CE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
+                wing_pe = find_long_leg("PE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
+                butterfly_legs = [atm_ce, wing_ce, atm_pe, wing_pe] if all([atm_ce, wing_ce, atm_pe, wing_pe]) else []
+                butterfly_metrics = build_credit_strategy(butterfly_legs) if butterfly_legs else None
+                add_strategy("Iron Butterfly", butterfly_legs, butterfly_metrics,
+                             "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
+                build_long_call_butterfly()
 
             # Long volatility: buy both sides where the market is mixed and a
             # directional or range-selling setup has not been confirmed.
             straddle_ce = find_long_leg("CE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
             straddle_pe = find_long_leg("PE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
-            if straddle_ce and straddle_pe:
+            if neutral and straddle_ce and straddle_pe:
                 debit = straddle_ce["ask"] + straddle_pe["ask"]
                 metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
                            "breakeven":straddle_ce["strike"]+debit,
@@ -661,7 +735,7 @@ if opt:
 
             strangle_ce = find_long_leg("CE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
             strangle_pe = find_long_leg("PE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
-            if strangle_ce and strangle_pe:
+            if neutral and strangle_ce and strangle_pe:
                 debit = strangle_ce["ask"] + strangle_pe["ask"]
                 metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
                            "breakeven":strangle_ce["strike"]+debit,
@@ -675,6 +749,7 @@ if opt:
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
         st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
+        st.caption("Coverage note: covered calls are held back until the app can confirm owned NIFTY-equivalent holdings and quantity. Unhedged short straddles/strangles are deliberately excluded because their loss and margin exposure are not bounded by the current risk model.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
             # eligible defined-risk candidates; tie-break on tighter aggregate spreads.
@@ -697,7 +772,7 @@ if opt:
                         action = "BUY" if leg["role"] == "long" or leg["role"] == "hedge" else "SELL"
                         quote = leg["ask"] if action == "BUY" else leg["bid"]
                         depth = leg["ask_qty"] if action == "BUY" else leg["bid_qty"]
-                        rows.append({"Action": action, "Option": leg["side"], "Strike": leg["strike"],
+                        rows.append({"Action": action, "Qty ratio": leg.get("quantity", 1), "Option": leg["side"], "Strike": leg["strike"],
                                      "Indicative quote ₹": quote, "Bid ₹": leg["bid"], "Ask ₹": leg["ask"],
                                      "Spread %": round(leg["spread_pct"], 2),
                                      "Executable-side depth": depth, "Volume": leg["volume"],
@@ -709,8 +784,10 @@ if opt:
                         if m.get("upper_be") is not None: st.write(f"Upper expiry breakeven: **{m['upper_be']:.2f}**")
                         if m.get("lower_be") is not None: st.write(f"Lower expiry breakeven: **{m['lower_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. These are planning thresholds, not guaranteed stop fills.")
-                    elif item["kind"] == "debit":
+                    elif item["kind"] in ("debit", "backspread"):
                         st.write(f"Net debit: **{m['net_debit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
+                        if item["kind"] == "backspread" and m.get("upper_be") is not None:
+                            st.write(f"Second expiry breakeven: **{m['upper_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. Premium quotes can move quickly.")
                     else:
                         st.write(f"Entry premium: **{m['net_debit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
