@@ -982,11 +982,15 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
         ltp = _manual_oi_num(row[f"{side} LTP"])
         volume = _manual_oi_num(row[f"{side} Vol"])
         oi = _manual_oi_num(row[f"{side} OI"])
-        if bid is None or ask is None or ltp is None or bid <= 0 or ask < bid or ltp <= 0:
+        bid_qty = _manual_oi_num(row.get(f"{side} Bid Qty"))
+        ask_qty = _manual_oi_num(row.get(f"{side} Ask Qty"))
+        if (bid is None or ask is None or ltp is None or bid <= 0 or ask < bid or ltp <= 0
+                or volume is None or oi is None or bid_qty is None or ask_qty is None
+                or volume <= 0 or oi <= 0 or bid_qty <= 0 or ask_qty <= 0):
             return None
         mid = (bid + ask) / 2.0
         spread_pct = (ask - bid) / mid * 100 if mid > 0 else 999
-        if spread_pct > 8 or (volume is not None and volume <= 0) or (oi is not None and oi <= 0):
+        if spread_pct > 8:
             return None
         return mid
 
@@ -1090,7 +1094,11 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
             ask = _manual_oi_num(atm_row[f"{side} Ask"])
             volume = _manual_oi_num(atm_row[f"{side} Vol"])
             oi = _manual_oi_num(atm_row[f"{side} OI"])
-            if bid is None or ask is None or bid <= 0 or ask < bid or volume is None or oi is None or volume <= 0 or oi <= 0:
+            bid_qty = _manual_oi_num(atm_row.get(f"{side} Bid Qty"))
+            ask_qty = _manual_oi_num(atm_row.get(f"{side} Ask Qty"))
+            if (bid is None or ask is None or bid <= 0 or ask < bid
+                    or volume is None or oi is None or bid_qty is None or ask_qty is None
+                    or volume <= 0 or oi <= 0 or bid_qty <= 0 or ask_qty <= 0):
                 quotes = []
                 break
             mid = (bid + ask) / 2
@@ -1113,7 +1121,10 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
 
     if not ranked:
         return {"status": "unavailable", "reason": "No candidate passed live quote, liquidity, IV and minimum reward/risk checks. No trade is preferable to a forced recommendation."}
-    ranked.sort(key=lambda item: (item["pop_pct"], item["reward_risk"], item["max_profit"]), reverse=True)
+    ranked.sort(key=lambda item: (
+        item["pop_pct"], item["reward_risk"],
+        item["max_profit"] if item["max_profit"] is not None else float("-inf")
+    ), reverse=True)
     diagnostics = {
         "pcr": pcr, "atm_strike": atm_strike, "atm_iv": atm_iv,
         "atm_straddle": atm_straddle, "max_pain": max_pain,
