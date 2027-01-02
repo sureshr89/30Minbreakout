@@ -109,7 +109,7 @@ if vix_filter_available:
 else:
     vix_css = ""
 
-for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY", "INDIA VIX"]:
+for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", "INDIA VIX"]:
     item = card_data.get(label, {})
     if label == "INDIA VIX":
         if vix_filter_available:
