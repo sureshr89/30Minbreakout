@@ -250,7 +250,7 @@ if st.session_state.get("run_manual_oi_analysis"):
             st.success(f"Highest estimated POP candidate: {best['name']} · {best['pop_pct']:.1f}%")
             metric_cols = st.columns(4)
             metric_cols[0].metric("Estimated POP", f"{best['pop_pct']:.1f}%")
-            metric_cols[1].metric("Maximum profit", "Unlimited*" if best.get("max_profit") is None else f"₹{best[\"max_profit\"]:,.2f}")
+            metric_cols[1].metric("Maximum profit", "Unlimited*" if best.get("max_profit") is None else "₹" + format(best.get("max_profit"), ",.2f"))
             metric_cols[2].metric("Maximum loss", f"₹{best['max_loss']:,.2f}")
             metric_cols[3].metric("Expiry breakeven", " / ".join(f"{v:,.2f}" for v in best["breakevens"]))
             st.write(best["legs_text"])
