@@ -10,105 +10,8 @@ from collections import deque
 from datetime import datetime, timedelta
 from threading import Lock, Thread
 from zoneinfo import ZoneInfo
-from pathlib import Path
-from contextlib import closing
-import os
-import sqlite3
 
 IST = ZoneInfo("Asia/Kolkata")
-DB_PATH = Path(os.environ.get("VOLUME_DELTA_DB_PATH", "data/volume_delta_history.sqlite3"))
-
-
-def _db_connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(str(DB_PATH), timeout=10)
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS volume_delta_events (
-            event_time TEXT NOT NULL,
-            trade_date TEXT NOT NULL,
-            volume INTEGER NOT NULL,
-            direction INTEGER NOT NULL,
-            method TEXT NOT NULL
-        )
-    """)
-    connection.execute(
-        "CREATE INDEX IF NOT EXISTS idx_volume_delta_time ON volume_delta_events(event_time)"
-    )
-    return connection
-
-
-def _save_event(event):
-    with closing(_db_connect()) as connection:
-        with connection:
-            connection.execute(
-                "INSERT INTO volume_delta_events(event_time, trade_date, volume, direction, method) VALUES (?, ?, ?, ?, ?)",
-                (event["time"].isoformat(), event["time"].date().isoformat(),
-                 int(event["volume"]), int(event["direction"]), event["method"]),
-            )
-
-
-def _load_window(window_start, window_end):
-    with closing(_db_connect()) as connection:
-        rows = connection.execute(
-            "SELECT volume, direction FROM volume_delta_events WHERE event_time >= ? AND event_time < ?",
-            (window_start.isoformat(), window_end.isoformat()),
-        ).fetchall()
-    return rows
-
-
-
-def get_volume_delta_history(trade_date=None, limit=100):
-    """Return completed 3-minute candles for one trading date, newest first."""
-    trade_date = trade_date or datetime.now(IST).date()
-    with closing(_db_connect()) as connection:
-        rows = connection.execute(
-            "SELECT event_time, volume, direction FROM volume_delta_events "
-            "WHERE trade_date = ? ORDER BY event_time ASC",
-            (trade_date.isoformat(),),
-        ).fetchall()
-
-    candles = {}
-    for event_time, volume, direction in rows:
-        timestamp = datetime.fromisoformat(event_time).astimezone(IST)
-        start = timestamp.replace(
-            minute=(timestamp.minute // 3) * 3, second=0, microsecond=0
-        )
-        candle = candles.setdefault(start, {"buy_volume": 0, "sell_volume": 0, "unclassified": 0})
-        if direction > 0:
-            candle["buy_volume"] += int(volume)
-        elif direction < 0:
-            candle["sell_volume"] += int(volume)
-        else:
-            candle["unclassified"] += int(volume)
-
-    current_start = datetime.now(IST).replace(
-        minute=(datetime.now(IST).minute // 3) * 3, second=0, microsecond=0
-    )
-    history = []
-    for start, candle in sorted(candles.items(), reverse=True):
-        if start >= current_start:
-            continue
-        buy = candle["buy_volume"]
-        sell = candle["sell_volume"]
-        history.append({
-            "Candle": f'{start.strftime("%H:%M")}–{(start + timedelta(minutes=3)).strftime("%H:%M")}',
-            "Buy Volume": buy,
-            "Sell Volume": sell,
-            "Delta": buy - sell,
-            "Unclassified": candle["unclassified"],
-        })
-        if len(history) >= limit:
-            break
-    return history
-
-def _purge_previous_days(today):
-    with closing(_db_connect()) as connection:
-        with connection:
-            connection.execute(
-                "DELETE FROM volume_delta_events WHERE trade_date < ?", (today.isoformat(),)
-            )
-
-
 
 def _positive_float(value):
     try:
@@ -183,7 +86,6 @@ class LivePressureFeed:
                 self.last_cumulative_volume = None
                 self.direction = 0
                 self.session_date = now.date()
-                _purge_previous_days(now.date())
 
             previous_ltp = self.last_ltp
             previous_direction = self.direction
@@ -213,7 +115,6 @@ class LivePressureFeed:
                     "method": method,
                 }
                 self.events.append(event)
-                _save_event(event)
                 self.direction = direction
 
             self.last_ltp = ltp
@@ -261,10 +162,10 @@ class LivePressureFeed:
             if (now - self.last_update).total_seconds() > 15:
                 self.status = "No live packet received in the last 15 seconds"
                 return None
-            events = _load_window(window_start, window_end)
-            buy = sum(volume for volume, direction in events if direction > 0)
-            sell = sum(volume for volume, direction in events if direction < 0)
-            neutral = sum(volume for volume, direction in events if direction == 0)
+            events = [event for event in self.events if window_start <= event["time"] < window_end]
+            buy = sum(event["volume"] for event in events if event["direction"] > 0)
+            sell = sum(event["volume"] for event in events if event["direction"] < 0)
+            neutral = sum(event["volume"] for event in events if event["direction"] == 0)
             total = buy + sell + neutral
             classified = buy + sell
             return {
