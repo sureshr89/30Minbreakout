@@ -134,14 +134,14 @@ h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
 """, unsafe_allow_html=True)
 
 st.title("📈 NIFTY SIGNAL PRO")
-st_autorefresh(interval=60_000, key="index_cards_auto_refresh")
+st_autorefresh(interval=180_000, key="index_cards_auto_refresh")
 manual_refresh = st.button("🔄 Refresh now · Recalculate strategy & strikes", type="primary", use_container_width=True)
 
 if market_preopen or market_closed:
     # Do not request or classify live signals before the regular session opens.
     st.session_state.market_cards_data = {}
     st.session_state.market_cards_error = None
-elif manual_refresh or "market_cards_data" not in st.session_state or time.time() - st.session_state.get("market_cards_at", 0) >= 60:
+elif manual_refresh or "market_cards_data" not in st.session_state or time.time() - st.session_state.get("market_cards_at", 0) >= 180:
     try:
         dhan = connect()
         st.session_state.market_cards_data = get_index_card_data(dhan)
@@ -289,45 +289,23 @@ def _html_escape(value):
     return (str(value).replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace('"', "&quot;"))
 
-table_rows = []
-for number, (idx, vix, signal, condition, strategies) in enumerate(market_rows, start=1):
-    is_active = active_combo == (idx, vix) and not (market_preopen or market_closed) and indices_complete and vix_filter_available
-    row_class = ' class="active-combination"' if is_active else ""
-    table_rows.append(
-        f"<tr{row_class}><td>{number}</td><td>{idx}</td><td>{vix}</td>"
-        f"<td><strong>{signal}</strong></td><td>{_html_escape(condition)}</td>"
-        f"<td>{_html_escape(strategies)}</td></tr>"
-    )
-
 st.markdown("""
 <style>
-.combo-table-wrap { overflow-x:auto; margin-top:12px; }
-.combo-table { width:100%; border-collapse:collapse; min-width:720px; font-size:.78rem; }
-.combo-table th,.combo-table td { border:1px solid #40516a; padding:8px 9px; text-align:left; vertical-align:top; }
-.combo-table th { background:#17263a; color:#dce8f7; }
-.combo-table tr.active-combination { background:#244b37; outline:2px solid #20f078; outline-offset:-2px; }
-.combo-table tr.active-combination td { font-weight:700; color:#fff; }
 .combo-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:12px; }
 @media(max-width:700px) { .combo-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 </style>
 """, unsafe_allow_html=True)
 card_seventh_html = f"""
 <div class="market-index-card {card_css}" style="margin-top:10px;min-height:0">
-  <div class="market-index-name">ALL FIVE INDICES + INDIA VIX · LIVE COMBINATION</div>
+  <div class="market-index-name">ALL FIVE INDICES + INDIA VIX · LIVE MARKET CONDITION</div>
   <div class="combo-summary">
     <div><div class="market-index-name">FIVE-INDEX ALIGNMENT</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(all_indices_signal)}</div></div>
     <div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(vix_direction)}</div></div>
     <div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(card_signal)}</div></div>
   </div>
-  <div style="margin-top:12px"><div class="market-index-name">MARKET CONDITION</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_condition)}</div></div>
+  <div style="margin-top:12px"><div class="market-index-name">CURRENT MARKET CONDITION</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_condition)}</div></div>
   <div style="margin-top:10px"><div class="market-index-name">SUITABLE OPTIONS STRATEGIES</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_strategies)}</div></div>
-  <div class="combo-table-wrap">
-    <table class="combo-table">
-      <thead><tr><th>#</th><th>Indices</th><th>VIX</th><th>Final signal</th><th>Market condition</th><th>Suitable options strategies</th></tr></thead>
-      <tbody>{''.join(table_rows)}</tbody>
-    </table>
-  </div>
-  <div class="market-index-meta">The highlighted row is the current live combination. BUY/SELL index alignment requires all five indices to agree; no majority signal is used.</div>
+  <div class="market-index-meta">Only the current live combination is shown. All five indices must agree for a directional index signal; VIX must confirm for BUY or SELL.</div>
 </div>
 """
 st.markdown(card_seventh_html, unsafe_allow_html=True)
@@ -335,7 +313,7 @@ st.markdown(card_seventh_html, unsafe_allow_html=True)
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
 
-st.caption("Auto-refreshes every 1 minute · Data source: Dhan")
+st.caption("Auto-refreshes every 3 minutes · Data source: Dhan")
 
 # NIFTY CE/PE master analysis. The 9:30 pass is preliminary; 10:00 is the
 # primary confirmation pass. Dhan previous_oi is a prior-session reference,
