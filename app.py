@@ -226,46 +226,48 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
 
-# Standalone Dhan-only 3-minute buyer/seller pressure estimate.
-# This uses a tick-rule proxy on 1-minute closes, not exchange aggressor-side trade data.
+# Standalone live Dhan WebSocket pressure card; isolated from all strategy logic.
+from live_volume_pressure import get_live_pressure_feed
 
-st.markdown("### 3-MINUTE BUYER / SELLER PRESSURE · NIFTY FUTURES")
-pressure_refresh_due = (
-    manual_refresh
-    or "three_minute_pressure" not in st.session_state
-    or time.time() - st.session_state.get("three_minute_pressure_at", 0) >= 180
-)
-if market_preopen or market_closed:
-    st.session_state.three_minute_pressure = None
-    st.session_state.three_minute_pressure_error = "Market not open" if market_preopen else "Market closed"
-elif pressure_refresh_due:
+@st.fragment(run_every="2s")
+def render_live_pressure_card():
+    st.markdown("### LIVE 3-MINUTE BUYER / SELLER PRESSURE · NIFTY FUTURES")
+    if market_preopen or market_closed:
+        st.info("Live pressure feed starts during NSE market hours.")
+        return
     try:
         pressure_future = resolve_near_future("NIFTY", "NSE", "FUTIDX")
-        pressure_candles = fetch_minutes(connect(), pressure_future, lookback_days=2, include_oi=False)
-        st.session_state.three_minute_pressure = calculate_three_minute_pressure(pressure_candles)
-        st.session_state.three_minute_pressure_error = None
+        client_id = st.secrets.get("DHAN_CLIENT_ID", "")
+        token = st.secrets.get("DHAN_ACCESS_TOKEN", "")
+        if not client_id or not token:
+            raise RuntimeError("Dhan credentials are missing from Streamlit Secrets.")
+        feed = get_live_pressure_feed(str(pressure_future["security_id"]), client_id, token)
+        snapshot = feed.snapshot()
+        if snapshot is None:
+            st.info(feed.status or "Connecting to Dhan live market feed; waiting for the first volume update.")
+            return
+        p1, p2, p3 = st.columns(3)
+        p1.metric("Estimated buy volume", f'{snapshot["buy_volume"]:,.0f}')
+        p2.metric("Estimated sell volume", f'{snapshot["sell_volume"]:,.0f}')
+        p3.metric("Estimated net delta", f'{snapshot["delta"]:+,.0f}')
+        if snapshot["classified_volume"]:
+            st.progress(
+                min(max(snapshot["buy_pct"] / 100.0, 0.0), 1.0),
+                text=f'Buyer pressure {snapshot["buy_pct"]:.1f}% · Seller pressure {snapshot["sell_pct"]:.1f}%'
+            )
+        st.caption(
+            f'Live 3-minute window: {snapshot["start"].strftime("%H:%M:%S")}–'
+            f'{snapshot["end"].strftime("%H:%M:%S")} IST · '
+            f'Volume {snapshot["total_volume"]:,.0f} · '
+            f'Unclassified {snapshot["neutral_volume"]:,.0f} · '
+            f'Last update {snapshot["last_update"].strftime("%H:%M:%S")} IST'
+        )
+        st.caption("Live estimate: cumulative-volume increments classified by LTP tick rule. Not exchange-confirmed aggressor-side volume.")
     except Exception as exc:
-        st.session_state.three_minute_pressure = None
-        st.session_state.three_minute_pressure_error = f"{type(exc).__name__}: {exc}"
-    st.session_state.three_minute_pressure_at = time.time()
+        st.warning(f"Live buyer/seller pressure unavailable: {type(exc).__name__}: {exc}")
+    st.caption("Display-only. This feed does not affect market direction, strategy selection, entry confirmation or trading signals.")
 
-pressure = st.session_state.get("three_minute_pressure")
-if pressure:
-    p1, p2, p3 = st.columns(3)
-    p1.metric("Estimated buy volume", f'{pressure["buy_volume"]:,.0f}')
-    p2.metric("Estimated sell volume", f'{pressure["sell_volume"]:,.0f}')
-    p3.metric("Estimated net delta", f'{pressure["delta"]:+,.0f}')
-    if pressure["buy_pct"] is not None:
-        st.progress(min(max(pressure["buy_pct"] / 100.0, 0.0), 1.0),
-                    text=f'Buyer pressure {pressure["buy_pct"]:.1f}% · Seller pressure {pressure["sell_pct"]:.1f}%')
-    st.caption(
-        f'Completed candle: {pressure["start"].strftime("%H:%M")}–{pressure["end"].strftime("%H:%M")} IST · '
-        f'Total volume {pressure["total_volume"]:,.0f} · Unclassified volume {pressure["neutral_volume"]:,.0f}. '
-        "Estimated with a tick rule applied to 1-minute closes; not actual aggressor-side volume."
-    )
-else:
-    st.info(f'Buyer/seller pressure unavailable: {st.session_state.get("three_minute_pressure_error", "Waiting for data")}')
-st.caption("Display-only estimate using Dhan data. It does not affect market direction, strategy selection, entry confirmation or trading signals.")
+render_live_pressure_card()
 
 # Seventh card: strict five-index alignment + India VIX, with the agreed nine-row guide.
 INDEX_SIGNAL_NAMES = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
