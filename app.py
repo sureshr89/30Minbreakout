@@ -90,7 +90,7 @@ h1 { font-size: 1.8rem !important; font-weight: 800 !important; color: #f5f8ff; 
 h2 { font-size: 1.45rem !important; }
 h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
 [data-testid="stHeadingWithActionElements"] { margin: 0 !important; padding: 0 !important; }
-.market-index-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.market-index-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .market-index-card { border: 1px solid #344760; border-radius: 12px; padding: 11px 12px; min-height: 112px; background: linear-gradient(145deg,#14243a,#101b2b); min-width: 0; }
 .market-index-card.green { border: 1.5px solid #20f078; background: linear-gradient(145deg,#123c30,#102a29); animation: marketGreenBlink 1.35s infinite; }
 .market-index-card.mixed { border: 1.5px solid #ffd43b; background: linear-gradient(145deg,#3a3216,#202719); box-shadow: 0 0 14px rgba(255,212,59,.25); }
@@ -178,7 +178,7 @@ if vix_filter_available:
 else:
     vix_css = ""
 
-for label in ["NIFTY", "INDIA VIX"]:
+for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", "INDIA VIX"]:
     item = card_data.get(label, {})
     if label == "INDIA VIX":
         if vix_filter_available:
@@ -219,97 +219,113 @@ for label in ["NIFTY", "INDIA VIX"]:
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
-# NIFTY direction plus India VIX volatility context.
-combo_labels = ["NIFTY"]
-combo_states = {}
-combo_complete = True
-for combo_name in combo_labels:
-    combo_row = card_data.get(combo_name, {})
-    if not combo_row or combo_row.get("error") or any(k not in combo_row for k in ("price", "today_open", "previous_close")):
-        combo_complete = False
-        combo_states[combo_name] = "UNAVAILABLE"
+# Seventh card: strict five-index alignment + India VIX, with the agreed nine-row guide.
+INDEX_SIGNAL_NAMES = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+index_states = {}
+indices_complete = True
+for index_name in INDEX_SIGNAL_NAMES:
+    row = card_data.get(index_name, {})
+    if not row or row.get("error") or any(k not in row for k in ("price", "today_open", "previous_close")):
+        indices_complete = False
+        index_states[index_name] = "UNAVAILABLE"
         continue
-    combo_price, combo_open, combo_prev = (float(combo_row["price"]), float(combo_row["today_open"]), float(combo_row["previous_close"]))
-    combo_states[combo_name] = "BUY" if combo_price > combo_open and combo_price > combo_prev else "SELL" if combo_price < combo_open and combo_price < combo_prev else "MIXED"
-combo_vix_state = "FALLING" if vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close else "RISING" if vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close else "MIXED" if vix_filter_available else "UNAVAILABLE"
-if market_preopen or market_closed:
-    combo_index_signal = "NOT OPEN" if market_preopen else "CLOSED"
-    combo_vix_state = "NOT OPEN" if market_preopen else "CLOSED"
-    combo_direction = "UNAVAILABLE"
-    combo_css = "mixed"
-elif not combo_complete or combo_vix_state == "UNAVAILABLE":
-    combo_direction, combo_css = "DATA UNAVAILABLE", "mixed"
-elif all(v == "BUY" for v in combo_states.values()) and combo_vix_state == "FALLING":
-    combo_direction, combo_css = "BUY", "green"
-elif all(v == "SELL" for v in combo_states.values()) and combo_vix_state == "RISING":
-    combo_direction, combo_css = "SELL", "red"
-else:
-    combo_direction, combo_css = "MIXED", "mixed"
-combo_details = " · ".join(f"{name}: {combo_states[name]}" for name in combo_labels) + f" · INDIA VIX: {combo_vix_state}"
-combo_index_signal = ("NOT OPEN" if market_preopen else
-                      "CLOSED" if market_closed else
-                      "BUY" if combo_complete and all(v == "BUY" for v in combo_states.values()) else
-                      "SELL" if combo_complete and all(v == "SELL" for v in combo_states.values()) else "MIXED")
-if not combo_complete or combo_vix_state == "UNAVAILABLE":
-    combo_condition = "DATA INCOMPLETE"
-    combo_action = "WAIT — do not act on an incomplete market reading."
-    dashboard_action = "Refresh market data; strategy recommendation stays blocked until required data is available."
-elif combo_index_signal == "BUY" and combo_vix_state == "FALLING":
-    combo_condition = "BULLISH NIFTY + VIX CONTEXT"
-    combo_action = "BUY BIAS — consider bullish setups only after NIFTY price-action and option-liquidity confirmation."
-    dashboard_action = "Rank eligible bullish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
-elif combo_index_signal == "SELL" and combo_vix_state == "RISING":
-    combo_condition = "BEARISH NIFTY + VIX CONTEXT"
-    combo_action = "SELL BIAS — consider bearish setups only after NIFTY price-action and option-liquidity confirmation."
-    dashboard_action = "Rank eligible bearish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
-elif combo_index_signal == "BUY" and combo_vix_state == "RISING":
-    combo_condition = "BULLISH NIFTY, RISING VOLATILITY — CAUTION"
-    combo_action = "WAIT — avoid treating the bullish index reading as a confirmed entry."
-    dashboard_action = "Check NIFTY swing structure, VWAP, volume and option-chain positioning for confirmation."
-elif combo_index_signal == "SELL" and combo_vix_state == "FALLING":
-    combo_condition = "BEARISH NIFTY, FALLING VOLATILITY — CAUTION"
-    combo_action = "WAIT — bearish bias only; do not treat this as a confirmed SELL entry."
-    dashboard_action = "Check whether price remains below VWAP and whether downside structure and volume persist."
-elif combo_index_signal == "MIXED" and combo_vix_state == "FALLING":
-    combo_condition = "SIDEWAYS / CONSOLIDATING"
-    combo_action = "WAIT — avoid directional entries until NIFTY direction aligns."
-    dashboard_action = "Evaluate range strategies only if support, resistance, PCR and option liquidity validate them."
-elif combo_index_signal == "MIXED" and combo_vix_state == "RISING":
-    combo_condition = "VOLATILE / UNSETTLED — REVERSAL RISK"
-    combo_action = "WAIT — avoid assuming a direction while NIFTY direction is mixed."
-    dashboard_action = "Check for a confirmed breakout or breakdown; otherwise show NO TRADE."
-else:
-    combo_condition = "MIXED / CHOPPY MARKET"
-    combo_action = "WAIT — no clear directional edge."
-    dashboard_action = "Continue monitoring; only rank a strategy if its own setup and risk checks pass."
-combo_direction = ("UNAVAILABLE" if market_preopen or market_closed else
-                  combo_index_signal if combo_complete and combo_vix_state != "UNAVAILABLE" else "DATA UNAVAILABLE")
-combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction == "SELL" else "mixed"
+    price = float(row["price"])
+    day_open = float(row["today_open"])
+    prev_close = float(row["previous_close"])
+    if price > day_open and price > prev_close:
+        index_states[index_name] = "BUY"
+    elif price < day_open and price < prev_close:
+        index_states[index_name] = "SELL"
+    else:
+        index_states[index_name] = "MIXED"
 
-# Show exactly one of the nine live combinations on the card.
-combo_condition_map = {
-    ("BUY", "FALLING"): "BULLISH + VIX FALLING",
-    ("BUY", "MIXED"): "BULLISH + VIX MIXED",
-    ("BUY", "RISING"): "BULLISH + VIX RISING · CAUTION",
-    ("MIXED", "FALLING"): "RANGE WATCH",
-    ("MIXED", "MIXED"): "MIXED NIFTY / VIX",
-    ("MIXED", "RISING"): "VOLATILE WATCH · NO AUTO STRADDLE",
-    ("SELL", "FALLING"): "BEARISH + VIX FALLING · CAUTION",
-    ("SELL", "MIXED"): "BEARISH + VIX MIXED",
-    ("SELL", "RISING"): "BEARISH + VIX RISING",
-}
-combo_condition = ("MARKET NOT OPEN" if market_preopen else
-                   "MARKET CLOSED" if market_closed else
-                   combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE"))
+if not indices_complete or not vix_filter_available:
+    all_indices_signal = "DATA UNAVAILABLE"
+    vix_direction = "DATA UNAVAILABLE" if not vix_filter_available else "MIXED"
+    active_combo = None
+elif all(state == "BUY" for state in index_states.values()):
+    all_indices_signal = "BUY"
+    vix_direction = "FALLING" if vix_falling_now else "RISING" if vix_rising_now else "MIXED"
+    active_combo = (all_indices_signal, vix_direction)
+elif all(state == "SELL" for state in index_states.values()):
+    all_indices_signal = "SELL"
+    vix_direction = "FALLING" if vix_falling_now else "RISING" if vix_rising_now else "MIXED"
+    active_combo = (all_indices_signal, vix_direction)
+else:
+    all_indices_signal = "MIXED"
+    vix_direction = "FALLING" if vix_falling_now else "RISING" if vix_rising_now else "MIXED"
+    active_combo = (all_indices_signal, vix_direction)
+
+market_rows = [
+    ("BUY", "FALLING", "BUY", "Strong bullish trend – Buyers in control; reversal risk relatively lower.", "Naked CE, Bull Call Spread"),
+    ("BUY", "MIXED", "MIXED", "Bullish but uncertain – Upward bias, but sideways movement or reversal is possible.", "Bull Call Spread, Call Debit Spread"),
+    ("BUY", "RISING", "MIXED", "Bullish but highly volatile – Upward movement with increased reversal risk.", "Bull Call Spread, Call Ratio Spread"),
+    ("MIXED", "FALLING", "MIXED", "Sideways / consolidating – Limited directional movement; breakout may occur later.", "Iron Condor, Short Strangle"),
+    ("MIXED", "MIXED", "MIXED", "Uncertain / choppy market – No clear direction; sudden moves possible.", "No trade; wait for clarity"),
+    ("MIXED", "RISING", "MIXED", "Sideways but highly volatile – Sharp moves or sudden breakout in either direction possible.", "No trade; defined-risk strategies only after confirmation"),
+    ("SELL", "FALLING", "MIXED", "Bearish but weakening – Selling pressure exists, but a bounce or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
+    ("SELL", "MIXED", "MIXED", "Bearish but uncertain – Downward bias, but sideways movement or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
+    ("SELL", "RISING", "SELL", "Strong bearish trend – Sellers in control; volatility is expanding.", "Naked PE, Bear Put Spread"),
+]
+market_lookup = {(idx, vix): (signal, condition, strategies)
+                 for idx, vix, signal, condition, strategies in market_rows}
+active_result = market_lookup.get(active_combo) if active_combo else None
+
+if market_preopen or market_closed:
+    card_signal = "UNAVAILABLE"
+    card_condition = "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED"
+    card_strategies = "No live suggestion outside market hours."
+    card_css = "mixed"
+elif active_result:
+    card_signal, card_condition, card_strategies = active_result
+    card_css = "green" if card_signal == "BUY" else "red" if card_signal == "SELL" else "mixed"
+else:
+    card_signal = "DATA UNAVAILABLE"
+    card_condition = "One or more index/VIX readings are missing or stale."
+    card_strategies = "No suggestion until all six market readings are available."
+    card_css = "mixed"
+
+def _html_escape(value):
+    return (str(value).replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
+
+table_rows = []
+for number, (idx, vix, signal, condition, strategies) in enumerate(market_rows, start=1):
+    is_active = active_combo == (idx, vix) and not (market_preopen or market_closed) and indices_complete and vix_filter_available
+    row_class = ' class="active-combination"' if is_active else ""
+    table_rows.append(
+        f"<tr{row_class}><td>{number}</td><td>{idx}</td><td>{vix}</td>"
+        f"<td><strong>{signal}</strong></td><td>{_html_escape(condition)}</td>"
+        f"<td>{_html_escape(strategies)}</td></tr>"
+    )
+
+st.markdown("""
+<style>
+.combo-table-wrap { overflow-x:auto; margin-top:12px; }
+.combo-table { width:100%; border-collapse:collapse; min-width:720px; font-size:.78rem; }
+.combo-table th,.combo-table td { border:1px solid #40516a; padding:8px 9px; text-align:left; vertical-align:top; }
+.combo-table th { background:#17263a; color:#dce8f7; }
+.combo-table tr.active-combination { background:#244b37; outline:2px solid #20f078; outline-offset:-2px; }
+.combo-table tr.active-combination td { font-weight:700; color:#fff; }
+.combo-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:12px; }
+@media(max-width:700px) { .combo-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+""", unsafe_allow_html=True)
 st.markdown(
-    f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
-    '<div class="market-index-name">NIFTY + INDIA VIX · LIVE COMBINATION</div>'
-    '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px" class="live-combo-grid">'
-    f'<div><div class="market-index-name">NIFTY</div><div class="market-index-price" style="font-size:1.2rem">{combo_index_signal}</div></div>'
-    f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.2rem">{combo_vix_state}</div></div>'
-    f'<div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div></div>'
-    f'<div><div class="market-index-name">MARKET CONDITION</div><div class="market-index-state" style="font-size:.9rem">{combo_condition}</div></div>'
-    '</div></div>',
+    f'<div class="market-index-card {card_css}" style="margin-top:10px;min-height:0">'
+    '<div class="market-index-name">ALL FIVE INDICES + INDIA VIX · LIVE COMBINATION</div>'
+    '<div class="combo-summary">'
+    f'<div><div class="market-index-name">FIVE-INDEX ALIGNMENT</div><div class="market-index-price" style="font-size:1.05rem">{all_indices_signal}</div></div>'
+    f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.05rem">{vix_direction}</div></div>'
+    f'<div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.05rem">{card_signal}</div></div>'
+    '</div>'
+    f'<div style="margin-top:12px"><div class="market-index-name">MARKET CONDITION</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_condition)}</div></div>'
+    f'<div style="margin-top:10px"><div class="market-index-name">SUITABLE OPTIONS STRATEGIES</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_strategies)}</div></div>'
+    '<div class="combo-table-wrap"><table class="combo-table">'
+    '<thead><tr><th>#</th><th>Indices</th><th>VIX</th><th>Final signal</th><th>Market condition</th><th>Suitable options strategies</th></tr></thead>'
+    '<tbody>' + "".join(table_rows) + '</tbody></table></div>'
+    '<div class="market-index-meta">The highlighted row is the current live combination. BUY/SELL index alignment requires all five indices to agree; no majority signal is used.</div>'
+    '</div>',
     unsafe_allow_html=True
 )
 
