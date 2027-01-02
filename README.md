@@ -15,7 +15,7 @@ Streamlit dashboard focused on NIFTY spot, near-month futures and the weekly opt
 ## Data and safety notes
 - Dhan credentials belong in Streamlit Secrets as `DHAN_CLIENT_ID` and `DHAN_ACCESS_TOKEN`. Never commit secrets or share tokens in chat.
 - The app requests 14 calendar days of Dhan intraday minute candles to build the previous-session swing map. Provider history limits and account entitlements may affect availability.
-- The app does not maintain historical intraday option OI snapshots; previous-OI differences are not live OI buildup.
+- The app compares consecutive successful same-session, same-expiry option-chain snapshots to calculate strike-wise CE/PE intraday OI changes. Deltas are labelled since the prior successful snapshot; Dhan `previous_oi` remains a previous-session reference and is never used as an intraday delta.\n- ATM IV and ATM straddle are tracked snapshot-to-snapshot as volatility context. These are not standalone directional signals, and the first snapshot establishes a baseline only.
 - No strategy is guaranteed profitable. Verify live quotes and risk independently.
 
 ## Run locally
@@ -27,8 +27,8 @@ Streamlit dashboard focused on NIFTY spot, near-month futures and the weekly opt
 
 
 ## Time-aware NIFTY options strategy gating
-- The dashboard retrieves only NIFTY spot and India VIX context on its 60-second refresh cycle; the manual Refresh button forces fresh market and option-chain analysis.
-- During the regular session, option-chain analysis is eligible for automatic refresh every 60 seconds (subject to the existing 09:30 preliminary / 10:00 main analysis schedule and provider availability).
+- The dashboard refreshes the five indices, India VIX and NIFTY option-chain snapshots on one 180-second cycle; manual Refresh forces a fresh cycle.
+- Option-chain refresh uses the same 180-second minimum interval (apart from manual refresh and the first eligible 09:30/10:00 analysis pass). Strategy freshness is allowed through 210 seconds to avoid hiding valid data midway through the normal cycle.
 - Strategy eligibility is time-gated to 09:30–14:00 IST. After 14:00 the app displays no-new-entry status; after market close/pre-open, live signals are suppressed.
 - Bullish and bearish recommendations require NIFTY direction, India VIX context, NIFTY futures completed-5m confirmation and the strict NIFTY option-chain signal. India VIX selects the preferred strategy type but does not make directional setups unreachable.
 - Range strategies are gated by fresh data, mixed NIFTY conditions, falling VIX, mixed futures, a NIFTY WAIT signal and spot strictly between option-chain OI support/resistance. Iron Condor and Iron Butterfly candidates are generated only in that regime.
