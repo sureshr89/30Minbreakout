@@ -558,7 +558,7 @@ if opt:
             return {"side": side, "role": "long", "strike": float(r["Strike"]),
                     "ltp": float(r[f"{side} LTP"]), "bid": float(r[f"{side} Bid"]),
                     "ask": float(r[f"{side} Ask"]), "volume": int(r[f"{side} Vol"]),
-                    "oi": int(r[f"{side} OI"]), "bid_qty": 0,
+                    "oi": int(r[f"{side} OI"]), "bid_qty": int(r[f"{side} Bid Qty"]),
                     "ask_qty": int(r[f"{side} Ask Qty"]),
                     "delta": float(r[f"{side} Delta"]),
                     "spread_pct": float(r["spread_pct"] * 100)}
