@@ -526,7 +526,7 @@ if opt:
             if chain_for_sell is None or chain_for_sell.empty:
                 return None
             cols = ["Strike", f"{side} LTP", f"{side} Bid", f"{side} Ask",
-                    f"{side} Vol", f"{side} OI", f"{side} Ask Qty", f"{side} Delta"]
+                    f"{side} Vol", f"{side} OI", f"{side} Bid Qty", f"{side} Ask Qty", f"{side} Delta"]
             if any(c not in chain_for_sell.columns for c in cols):
                 return None
             z = chain_for_sell[cols].copy()
@@ -536,7 +536,7 @@ if opt:
             z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
                   & (z[f"{side} Ask"] >= z[f"{side} Bid"])
                   & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
-                  & (z[f"{side} Ask Qty"] > 0)
+                  & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)
                   & (z[f"{side} Delta"].abs().between(min_delta, max_delta))]
             if side == "CE":
                 z = z[z["Strike"] >= float(spot_for_sell)]
@@ -597,14 +597,15 @@ if opt:
             if side == "CE":
                 max_loss = width + net_debit
                 metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":None,
-                           "breakeven":long["strike"] + net_debit}
+                           "breakeven":2*long["strike"] - short["strike"] + net_debit}
                 name = "Call Ratio Backspread (1:2)"
                 reason = "Sell 1 nearer-OTM call and buy 2 farther-OTM calls. Upside profit is theoretically unlimited; downside risk is limited to the premium debit and the spread valley."
             else:
-                max_profit = max(0.0, width - net_debit)
-                max_loss = max(net_debit, 2 * long["strike"] - short["strike"] + net_debit)
+                max_profit = max(0.0, 2 * long["strike"] - short["strike"] - net_debit)
+                max_loss = width + net_debit
                 metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":max_profit,
-                           "breakeven":short["strike"] - net_debit}
+                           "breakeven":2 * long["strike"] - short["strike"] - net_debit,
+                           "upper_be":short["strike"] - net_debit}
                 name = "Put Ratio Backspread (1:2)"
                 reason = "Sell 1 nearer-OTM put and buy 2 farther-OTM puts. Maximum downside payoff is capped by the underlying reaching zero; verify the calculated worst-case loss."
             legs = [dict(short, quantity=1), dict(long, quantity=2)]
@@ -781,9 +782,12 @@ if opt:
                         st.write(f"Net credit: **{m['net_credit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points**")
                         if m.get("upper_be") is not None: st.write(f"Upper expiry breakeven: **{m['upper_be']:.2f}**")
                         if m.get("lower_be") is not None: st.write(f"Lower expiry breakeven: **{m['lower_be']:.2f}**")
+                        if m.get("lower_be") is not None: st.write(f"Lower expiry breakeven: **{m['lower_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. These are planning thresholds, not guaranteed stop fills.")
                     elif item["kind"] in ("debit", "backspread"):
                         st.write(f"Net debit: **{m['net_debit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
+                        if item["kind"] == "backspread" and m.get("upper_be") is not None:
+                            st.write(f"Second expiry breakeven: **{m['upper_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. Premium quotes can move quickly.")
                     else:
                         st.write(f"Entry premium: **{m['net_debit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
