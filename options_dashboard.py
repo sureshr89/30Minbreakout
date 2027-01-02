@@ -1163,7 +1163,8 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
                 width = min(mid-lo, hi-mid)
                 if 0 < debit < width and atm_iv is not None:
                     bes = [lo+debit, hi-debit]
-                    pop = _manual_expiry_pop(float(spot), bes, atm_iv, years)
+                    outside_pop = _manual_expiry_pop(float(spot), bes, atm_iv, years)
+                    pop = 1.0 - outside_pop if outside_pop is not None else None
                     if pop is not None:
                         ranked.append({"name":"Long Call Butterfly","max_profit":width-debit,"max_loss":debit,
                             "breakevens":bes,"pop_pct":pop*100,"reward_risk":(width-debit)/debit,
@@ -1225,7 +1226,7 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
                 debit = 2*lq["ask"] - sq["bid"]
                 width = lk-sk
                 if debit > 0:
-                    be = lk + (width + debit)/2
+                    be = lk + width + debit
                     pop = _manual_expiry_pop(float(spot), [be], atm_iv, years)
                     if pop is not None:
                         ranked.append({"name":"Call Ratio Backspread","max_profit":None,"max_loss":width+debit,
