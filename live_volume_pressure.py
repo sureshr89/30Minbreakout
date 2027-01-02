@@ -56,6 +56,51 @@ def _load_window(window_start, window_end):
     return rows
 
 
+
+def get_volume_delta_history(trade_date=None, limit=100):
+    """Return completed 3-minute candles for one trading date, newest first."""
+    trade_date = trade_date or datetime.now(IST).date()
+    with closing(_db_connect()) as connection:
+        rows = connection.execute(
+            "SELECT event_time, volume, direction FROM volume_delta_events "
+            "WHERE trade_date = ? ORDER BY event_time ASC",
+            (trade_date.isoformat(),),
+        ).fetchall()
+
+    candles = {}
+    for event_time, volume, direction in rows:
+        timestamp = datetime.fromisoformat(event_time).astimezone(IST)
+        start = timestamp.replace(
+            minute=(timestamp.minute // 3) * 3, second=0, microsecond=0
+        )
+        candle = candles.setdefault(start, {"buy_volume": 0, "sell_volume": 0, "unclassified": 0})
+        if direction > 0:
+            candle["buy_volume"] += int(volume)
+        elif direction < 0:
+            candle["sell_volume"] += int(volume)
+        else:
+            candle["unclassified"] += int(volume)
+
+    current_start = datetime.now(IST).replace(
+        minute=(datetime.now(IST).minute // 3) * 3, second=0, microsecond=0
+    )
+    history = []
+    for start, candle in sorted(candles.items(), reverse=True):
+        if start >= current_start:
+            continue
+        buy = candle["buy_volume"]
+        sell = candle["sell_volume"]
+        history.append({
+            "Candle": f'{start.strftime("%H:%M")}–{(start + timedelta(minutes=3)).strftime("%H:%M")}',
+            "Buy Volume": buy,
+            "Sell Volume": sell,
+            "Delta": buy - sell,
+            "Unclassified": candle["unclassified"],
+        })
+        if len(history) >= limit:
+            break
+    return history
+
 def _purge_previous_days(today):
     with closing(_db_connect()) as connection:
         with connection:
