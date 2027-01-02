@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from threading import Lock, Thread
 from zoneinfo import ZoneInfo
 from pathlib import Path
+from contextlib import closing
 import os
 import sqlite3
 
@@ -37,16 +38,17 @@ def _db_connect():
 
 
 def _save_event(event):
-    with _db_connect() as connection:
-        connection.execute(
-            "INSERT INTO volume_delta_events(event_time, trade_date, volume, direction, method) VALUES (?, ?, ?, ?, ?)",
-            (event["time"].isoformat(), event["time"].date().isoformat(),
-             int(event["volume"]), int(event["direction"]), event["method"]),
-        )
+    with closing(_db_connect()) as connection:
+        with connection:
+            connection.execute(
+                "INSERT INTO volume_delta_events(event_time, trade_date, volume, direction, method) VALUES (?, ?, ?, ?, ?)",
+                (event["time"].isoformat(), event["time"].date().isoformat(),
+                 int(event["volume"]), int(event["direction"]), event["method"]),
+            )
 
 
 def _load_window(window_start, window_end):
-    with _db_connect() as connection:
+    with closing(_db_connect()) as connection:
         rows = connection.execute(
             "SELECT volume, direction FROM volume_delta_events WHERE event_time >= ? AND event_time < ?",
             (window_start.isoformat(), window_end.isoformat()),
@@ -55,10 +57,11 @@ def _load_window(window_start, window_end):
 
 
 def _purge_previous_days(today):
-    with _db_connect() as connection:
-        connection.execute(
-            "DELETE FROM volume_delta_events WHERE trade_date < ?", (today.isoformat(),)
-        )
+    with closing(_db_connect()) as connection:
+        with connection:
+            connection.execute(
+                "DELETE FROM volume_delta_events WHERE trade_date < ?", (today.isoformat(),)
+            )
 
 
 
