@@ -253,46 +253,60 @@ if opt and (option_age_seconds is None or option_age_seconds > 240):
     st.warning("Strategy signal hidden: option-chain/market analysis is older than 4 minutes. Press Refresh for fresh data.")
 if opt:
     sig = opt.get("signal", "WAIT")
-    available_cards = [v for v in st.session_state.get("market_cards_data", {}).values() if not v.get("error") and all(k in v for k in ("price","today_open","previous_close"))]
+    market_data = st.session_state.get("market_cards_data", {})
+    directional_labels = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+    directional_rows = [market_data.get(name, {}) for name in directional_labels]
+    indices_complete = all(row and not row.get("error") and
+                           all(k in row for k in ("price", "today_open", "previous_close"))
+                           for row in directional_rows)
     index_states = []
-    for v in available_cards:
-        above_open = v["price"] > v["today_open"]
-        above_prev = v["price"] > v["previous_close"]
-        below_open = v["price"] < v["today_open"]
-        below_prev = v["price"] < v["previous_close"]
-        index_states.append("BULLISH" if above_open and above_prev else
-                            "BEARISH" if below_open and below_prev else "MIXED")
-    all_bullish = len(index_states) == 5 and all(s == "BULLISH" for s in index_states)
-    all_bearish = len(index_states) == 5 and all(s == "BEARISH" for s in index_states)
-    mixed_indices = len(index_states) == 5 and any(s == "BULLISH" for s in index_states) and any(s == "BEARISH" for s in index_states)
+    if indices_complete:
+        for row in directional_rows:
+            price, day_open, prev_close = (float(row["price"]), float(row["today_open"]),
+                                           float(row["previous_close"]))
+            index_states.append("BUY" if price > day_open and price > prev_close else
+                                "SELL" if price < day_open and price < prev_close else "NEUTRAL")
+    five_index_signal = ("BUY" if indices_complete and all(x == "BUY" for x in index_states) else
+                         "SELL" if indices_complete and all(x == "SELL" for x in index_states) else
+                         "NEUTRAL")
+    available_cards = [market_data.get(name, {}) for name in directional_labels
+                       if market_data.get(name) and not market_data[name].get("error")]
+    all_bullish = five_index_signal == "BUY"
+    all_bearish = five_index_signal == "SELL"
+    mixed_indices = five_index_signal == "NEUTRAL"
+    vix_rising = bool(vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close)
+    vix_falling = bool(vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close)
+    vix_direction = "RISING" if vix_rising else "FALLING" if vix_falling else "MIXED"
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
-    # VIX is an additional option-selling gate. Existing NIFTY and five-index
-    # direction conditions remain unchanged; fresh credit-spread candidates are
-    # considered only when VIX is below today's open.
-    bullish = sig.startswith("BUY CE") and all_bullish and entry_window_open and vix_selling_ok
-    bearish = sig.startswith("BUY PE") and all_bearish and entry_window_open and vix_selling_ok
+    # The five-index/VIX matrix selects the strategy family. NIFTY's own
+    # completed-candle signal remains a required price-action confirmation.
+    bullish = five_index_signal == "BUY" and sig.startswith("BUY CE") and entry_window_open and vix_filter_available
+    bearish = five_index_signal == "SELL" and sig.startswith("BUY PE") and entry_window_open and vix_filter_available
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
-    # Mixed five-index direction is required for neutral evaluation. Existing
-    # range, PCR and data-quality checks remain additional filters.
     neutral_range = (
         spot_now is not None and support_now is not None and resistance_now is not None
         and min(support_now, resistance_now) <= spot_now <= max(support_now, resistance_now)
     )
     neutral = (
-        mixed_indices and sig == "WAIT" and entry_window_open
-        and opt.get("data_fresh", False)
+        five_index_signal == "NEUTRAL" and vix_direction in ("FALLING", "MIXED")
+        and sig == "WAIT" and entry_window_open and opt.get("data_fresh", False)
         and opt.get("completed_5m_bars", 0) >= 25
         and opt.get("atr") is not None and opt.get("vwap") is not None
-        and pcr_now is not None and 0.90 <= pcr_now <= 1.10
-        and neutral_range
-        and vix_selling_ok
+        and pcr_now is not None and 0.90 <= pcr_now <= 1.10 and neutral_range
     )
-    signal_title = ("BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else
-                    "BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else
-                    "NEUTRAL — IRON CONDOR CANDIDATE" if neutral else
+    buy_ce_mode = bullish and vix_direction == "FALLING"
+    bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
+    buy_pe_mode = bearish and vix_direction == "RISING"
+    bear_put_mode = bearish and vix_direction in ("FALLING", "MIXED")
+    signal_title = ("BUY CE — FIVE INDICES BUY + VIX FALLING" if buy_ce_mode else
+                    "BULL CALL DEBIT SPREAD — FIVE INDICES BUY + VIX " + vix_direction if bull_call_mode else
+                    "BUY PE — FIVE INDICES SELL + VIX RISING" if buy_pe_mode else
+                    "BEAR PUT DEBIT SPREAD — FIVE INDICES SELL + VIX " + vix_direction if bear_put_mode else
+                    "IRON CONDOR CANDIDATE — NEUTRAL + VIX " + vix_direction if neutral else
+                    "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
                     "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
-                    "WAIT — CONDITIONS NOT CONFIRMED")
+                    "WAIT — FIVE-INDEX / NIFTY PRICE ACTION NOT CONFIRMED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
     chain_for_sell = st.session_state.get("option_chain_master")
     spot_for_sell = opt.get("spot")
@@ -431,8 +445,16 @@ if opt:
                          "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
             st.caption("Iron Butterfly and Short Strangle are not auto-recommended here: the current selector is designed for OI-wall-separated shorts and does not yet validate a true ATM short straddle or unlimited-risk naked legs.")
 
+        # Keep only the strategy specified by the five-index/VIX matrix.
+        target_strategy = ("Buy Call (CE)" if buy_ce_mode else
+                           "Bull Call Debit Spread" if bull_call_mode else
+                           "Buy Put (PE)" if buy_pe_mode else
+                           "Bear Put Debit Spread" if bear_put_mode else
+                           "Iron Condor" if neutral else None)
+        strategy_menu = [item for item in strategy_menu if item["name"] == target_strategy]
+
         st.markdown("### ALL STRATEGIES FOR THE CONFIRMED MARKET DIRECTION")
-        st.caption(f"Direction: {direction}. Existing NIFTY signal and five-index filters are unchanged. Only strategies passing live leg checks are ranked.")
+        st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY price-action signal: {sig}. The matrix-selected strategy must also pass option OI, volume, quote, liquidity and risk checks.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
             # eligible defined-risk candidates; tie-break on tighter aggregate spreads.
