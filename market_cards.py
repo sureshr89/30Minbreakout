@@ -3,9 +3,12 @@ import pandas as pd
 from dhan_client import fetch_minutes
 
 MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
-# Only NIFTY spot and India VIX context are required by this options dashboard.
 INDEX_CARDS = [
     ("NIFTY", "NIFTY", "NSE"),
+    ("BANK NIFTY", "BANKNIFTY", "NSE"),
+    ("SENSEX", "SENSEX", "BSE"),
+    ("FIN NIFTY", "FINNIFTY", "NSE"),
+    ("NIFTY MIDCAP 150", "NIFTY MIDCAP 150", "NSE"),
     ("INDIA VIX", "INDIA VIX", "NSE"),
 ]
 
