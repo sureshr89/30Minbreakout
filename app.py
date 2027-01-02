@@ -12,6 +12,11 @@ from dhan_client import fetch_minutes
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future
 
 IST = ZoneInfo("Asia/Kolkata")
+
+# Configurable baseline liquidity gates for every option leg.
+MIN_OPTION_VOLUME = 500
+MIN_OPTION_OI = 1000
+MAX_OPTION_SPREAD_PCT = 2.0
 now_ist = datetime.now(IST)
 market_minutes_now = now_ist.hour * 60 + now_ist.minute
 
@@ -393,10 +398,13 @@ def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None, oi_wa
     z = chain[required + ([delta_col] if delta_col in chain.columns else [])].copy()
     for c in required[1:] + ([delta_col] if delta_col in z.columns else []): z[c] = pd.to_numeric(z[c], errors="coerce")
     z = z.dropna(subset=required)
-    z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0) & (z[f"{side} Ask"] >= z[f"{side} Bid"]) & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)]
+    z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0) & (z[f"{side} Ask"] > 0)
+          & (z[f"{side} Ask"] >= z[f"{side} Bid"])
+          & (z[f"{side} Vol"] >= MIN_OPTION_VOLUME) & (z[f"{side} OI"] >= MIN_OPTION_OI)
+          & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)]
     z["mid"] = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
     z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / z["mid"].replace(0, pd.NA)
-    z = z[z["spread_pct"] <= 0.02]
+    z = z[z["spread_pct"] <= MAX_OPTION_SPREAD_PCT / 100]
     if side == "PE":
         z = z[z["Strike"] < float(spot)]
         if role == "short" and oi_wall is not None: z = z[z["Strike"] < float(oi_wall)]
@@ -642,7 +650,7 @@ if opt:
             z = z.dropna(subset=cols)
             z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
                   & (z[f"{side} Ask"] >= z[f"{side} Bid"])
-                  & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
+                  & (z[f"{side} Vol"] >= MIN_OPTION_VOLUME) & (z[f"{side} OI"] >= MIN_OPTION_OI)
                   & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)
                   & (z[f"{side} Delta"].abs().between(min_delta, max_delta))]
             if side == "CE":
@@ -655,7 +663,7 @@ if opt:
             if z.empty:
                 return None
             z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / ((z[f"{side} Ask"] + z[f"{side} Bid"]) / 2)
-            z = z[z["spread_pct"] <= 0.02]
+            z = z[z["spread_pct"] <= MAX_OPTION_SPREAD_PCT / 100]
             if z.empty:
                 return None
             z["_delta_distance"] = (z[f"{side} Delta"].abs() - target_delta).abs()
@@ -833,6 +841,7 @@ if opt:
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
         st.caption(f"NIFTY signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · Futures OI: {futures_oi_pattern if "futures_oi_pattern" in locals() else "UNAVAILABLE"} · Spot trend/VWAP: {spot_trend} · NIFTY spot option-chain signal: {sig}. Directional entries require five-index/VIX agreement, spot EMA/VWAP, futures EMA/VWAP, volume expansion and futures OI buildup.")
+        st.caption(f"Liquidity gates per leg: bid and ask available, both-side depth > 0, volume ≥ {MIN_OPTION_VOLUME:,}, OI ≥ {MIN_OPTION_OI:,}, bid–ask spread ≤ {MAX_OPTION_SPREAD_PCT:.1f}%. Every leg must pass; otherwise the strategy is rejected.")
         st.caption("Coverage note: covered calls are held back until the app can confirm owned NIFTY-equivalent holdings and quantity. Unhedged short straddles/strangles are deliberately excluded because their loss and margin exposure are not bounded by the current risk model.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
@@ -859,7 +868,7 @@ if opt:
                         rows.append({"Action": action, "Qty ratio": leg.get("quantity", 1), "Option": leg["side"], "Strike": leg["strike"],
                                      "Indicative quote ₹": quote, "Bid ₹": leg["bid"], "Ask ₹": leg["ask"],
                                      "Spread %": round(leg["spread_pct"], 2),
-                                     "Executable-side depth": depth, "Volume": leg["volume"],
+                                     "Executable-side depth": depth, "Volume": leg["volume"], "Liquidity": "PASS",
                                      "OI": leg["oi"], "Delta": round(leg["delta"], 3) if leg["delta"] is not None else None})
                     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
                     m = item["metrics"]
