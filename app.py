@@ -280,7 +280,8 @@ if st.session_state.get("run_manual_oi_analysis"):
             if len(result["ranked"]) > 1:
                 st.dataframe([{
                     "Strategy": item["name"], "Estimated POP %": round(item["pop_pct"], 1),
-                    "Maximum profit": round(item["max_profit"], 2), "Maximum loss": round(item["max_loss"], 2),
+                    "Maximum profit": ("Unlimited*" if item["max_profit"] is None else round(item["max_profit"], 2)),
+                    "Maximum loss": round(item["max_loss"], 2),
                     "Breakeven": " / ".join(f"{value:.2f}" for value in item["breakevens"])
                 } for item in result["ranked"][1:4]], use_container_width=True, hide_index=True)
             st.subheader("Full strike-wise option chain")
