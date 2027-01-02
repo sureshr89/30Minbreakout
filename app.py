@@ -6,7 +6,8 @@ import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect
-from market_cards import get_index_card_data
+from market_cards import get_index_card_data, calculate_manual_market_breadth
+from options_dashboard import get_expiries, get_chain, enrich_option_chain_snapshot, analyse_manual_oi_strategy
 
 IST = ZoneInfo("Asia/Kolkata")
 INDEX_NAMES = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
@@ -42,7 +43,7 @@ h1 {
 }
 .index-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px;
   align-items: stretch;
 }
@@ -191,9 +192,104 @@ for name in INDEX_NAMES:
         '</div>'
     )
 
+breadth = calculate_manual_market_breadth(card_data)
+if market_preopen:
+    breadth_label, breadth_css = "MARKET NOT OPEN", "neutral"
+elif market_closed:
+    breadth_label, breadth_css = "MARKET CLOSED", "neutral"
+elif data_error:
+    breadth_label, breadth_css = "DATA UNAVAILABLE", "neutral"
+else:
+    breadth_label = breadth["overall"]
+    breadth_css = "green" if breadth_label == "BUY" else "red" if breadth_label == "SELL" else "mixed"
+cards.append(
+    f'<div class="index-card {breadth_css}">'
+    '<div class="index-name">OVERALL MARKET DIRECTION</div>'
+    f'<div class="index-price">{breadth_label}</div>'
+    '<div class="index-state neutral">5-INDEX BREADTH</div>'
+    f'<div class="index-meta">BUY {sum(v == "BUY" for v in breadth["states"].values())} · '
+    f'SELL {sum(v == "SELL" for v in breadth["states"].values())} · '
+    f'MIXED {sum(v == "MIXED" for v in breadth["states"].values())}</div></div>'
+)
 st.markdown('<div class="index-grid">' + "".join(cards) + '</div>', unsafe_allow_html=True)
 if data_error:
     st.caption("Market data unavailable. Please check the Dhan connection.")
+
+# Manual direction selection: no automatic generator or technical-analysis filters.
+st.divider()
+st.subheader("Manual Options Strategy — OI Analysis")
+st.caption("Select the side yourself. The recommendation uses the NIFTY option chain; the six market cards do not choose a direction.")
+direction = st.radio("Your market view", ["BUY SIDE", "SELL SIDE", "NEUTRAL SIDE"], horizontal=True, key="manual_oi_direction")
+if st.button("Analyse OI and rank strategies", type="primary", key="run_manual_oi"):
+    st.session_state["run_manual_oi_analysis"] = True
+if st.session_state.get("run_manual_oi_analysis"):
+    try:
+        dhan_oi = connect()
+        expiry_cfg = {"id": 13, "segment": "IDX_I", "exchange": "NSE"}
+        expiries = get_expiries(dhan_oi, expiry_cfg)
+        selected_expiry = st.selectbox("Option expiry", expiries, index=0, key="manual_oi_expiry")
+        cache_key = f"manual_oi_chain_{selected_expiry}"
+        if st.button("Refresh option chain", key="refresh_manual_oi_chain"):
+            st.session_state.pop(cache_key, None)
+        if cache_key not in st.session_state:
+            chain_df, chain_spot = get_chain(dhan_oi, expiry_cfg, selected_expiry)
+            previous_df = st.session_state.get(f"{cache_key}_previous")
+            previous_context = st.session_state.get(f"{cache_key}_context")
+            enriched, context = enrich_option_chain_snapshot(chain_df, chain_spot, previous_df, previous_context)
+            st.session_state[f"{cache_key}_previous"] = chain_df.copy()
+            st.session_state[f"{cache_key}_context"] = {
+                "spot": chain_spot, "atm_iv": context.get("atm_iv"),
+                "atm_straddle": context.get("atm_straddle")
+            }
+            st.session_state[cache_key] = (enriched, chain_spot, context)
+        enriched_df, chain_spot, oi_context = st.session_state[cache_key]
+        result = analyse_manual_oi_strategy(enriched_df, chain_spot, direction, selected_expiry)
+        st.write(f"**Your direction:** {direction} · **NIFTY spot:** {chain_spot:,.2f} · **Expiry:** {selected_expiry}")
+        if result.get("status") != "ready":
+            st.warning(result.get("reason", "Insufficient options-chain data."))
+        else:
+            best = result["best"]
+            st.success(f"Highest estimated POP candidate: {best['name']} · {best['pop_pct']:.1f}%")
+            metric_cols = st.columns(4)
+            metric_cols[0].metric("Estimated POP", f"{best['pop_pct']:.1f}%")
+            metric_cols[1].metric("Maximum profit", f"₹{best['max_profit']:,.2f}")
+            metric_cols[2].metric("Maximum loss", f"₹{best['max_loss']:,.2f}")
+            metric_cols[3].metric("Expiry breakeven", " / ".join(f"{v:,.2f}" for v in best["breakevens"]))
+            st.write(best["legs_text"])
+            st.write(best["rationale"])
+            st.caption(best["assumptions"])
+            diag = result["diagnostics"]
+            st.subheader("Option-chain diagnostics")
+            dcols = st.columns(5)
+            dcols[0].metric("OI PCR", f"{diag['pcr']:.2f}" if diag["pcr"] is not None else "N/A")
+            dcols[1].metric("ATM strike", f"{diag['atm_strike']:,.0f}")
+            dcols[2].metric("ATM IV", f"{diag['atm_iv']:.2f}%" if diag["atm_iv"] is not None else "N/A")
+            dcols[3].metric("ATM straddle", f"{diag['atm_straddle']:.2f}" if diag["atm_straddle"] is not None else "N/A")
+            dcols[4].metric("Max pain", f"{diag['max_pain']:,.0f}" if diag["max_pain"] is not None else "N/A")
+            st.write("**OI structure:** " + diag["interpretation"])
+            st.write(f"CE OI change vs previous-session reference: {diag['ce_oi_change']:,.0f} · PE OI change: {diag['pe_oi_change']:,.0f}")
+            if oi_context.get("atm_iv_change") is not None:
+                st.write(f"ATM IV change since previous successful snapshot: {oi_context['atm_iv_change']:.3f}")
+            else:
+                st.write("ATM IV change: baseline unavailable.")
+            if oi_context.get("atm_straddle_change") is not None:
+                st.write(f"ATM straddle change since previous successful snapshot: {oi_context['atm_straddle_change']:.3f}")
+            else:
+                st.write("ATM straddle change: baseline unavailable.")
+            for warning in diag["warnings"]:
+                st.caption("⚠️ " + warning)
+            st.subheader("Next-best alternatives")
+            if len(result["ranked"]) > 1:
+                st.dataframe([{
+                    "Strategy": item["name"], "Estimated POP %": round(item["pop_pct"], 1),
+                    "Maximum profit": round(item["max_profit"], 2), "Maximum loss": round(item["max_loss"], 2),
+                    "Breakeven": " / ".join(f"{value:.2f}" for value in item["breakevens"])
+                } for item in result["ranked"][1:4]], use_container_width=True, hide_index=True)
+            st.subheader("Full strike-wise option chain")
+            st.dataframe(enriched_df, use_container_width=True, hide_index=True)
+            st.caption("POP is a model-derived expiry estimate using ATM IV and a lognormal terminal-price assumption; it is not a backtest or guarantee. Figures are per underlying unit before lot size, taxes and fees.")
+    except Exception as exc:
+        st.error(f"OI analysis unavailable: {type(exc).__name__}: {exc}")
 
 # Retain the existing rotating daily mantra as the final page section.
 mantras = [
