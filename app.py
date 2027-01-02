@@ -749,6 +749,7 @@ if opt:
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
         st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
+        st.caption("Coverage note: covered calls are held back until the app can confirm owned NIFTY-equivalent holdings and quantity. Unhedged short straddles/strangles are deliberately excluded because their loss and margin exposure are not bounded by the current risk model.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
             # eligible defined-risk candidates; tie-break on tighter aggregate spreads.
