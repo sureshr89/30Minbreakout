@@ -1143,7 +1143,7 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
                   option_prices("CE", ck), option_prices("CE", cl)]
             if all(q is not None for q in qs):
                 credit = qs[0]["bid"]-qs[1]["ask"]+qs[2]["bid"]-qs[3]["ask"]
-                width = min(pk-pl, cl-ck)
+                width = max(pk-pl, cl-ck)
                 loss = width-credit
                 if 0 < credit < width and atm_iv is not None:
                     bes = [atm_strike-credit, atm_strike+credit]
