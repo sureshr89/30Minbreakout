@@ -272,6 +272,20 @@ market_lookup = {(idx, vix): (signal, condition, strategies)
 active_result = market_lookup.get(active_combo) if active_combo else None
 active_combo_number = next((i for i, row in enumerate(market_rows, start=1) if (row[0], row[1]) == active_combo), None)
 
+# Outside the trading session, show the session status consistently in every
+# seventh-card field instead of implying that live data retrieval failed.
+if market_closed:
+    all_indices_signal = "MARKET CLOSED"
+    vix_direction = "MARKET CLOSED"
+    active_combo = None
+    active_combo_number = None
+elif market_preopen:
+    all_indices_signal = "MARKET NOT OPEN"
+    vix_direction = "MARKET NOT OPEN"
+    active_combo = None
+    active_combo_number = None
+
+
 if market_closed:
     card_signal = "MARKET CLOSED"
     card_condition = "The exchange session has ended."
