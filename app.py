@@ -27,7 +27,7 @@ h1 { font-size: 1.8rem !important; font-weight: 850 !important; color: #f5f8ff; 
 [data-testid="stHeadingWithActionElements"]:has(h1) { margin-bottom: 0 !important; padding-bottom: 0 !important; }
 h3 { margin: 0 0 .45rem !important; }
 [data-testid="stHeadingWithActionElements"]:has(h3) { margin-top: 0 !important; padding-top: 0 !important; }
-.market-index-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.market-index-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .market-index-card { border: 1px solid #344760; border-radius: 12px; padding: 11px 12px; min-height: 112px; background: linear-gradient(145deg,#14243a,#101b2b); min-width: 0; }
 .market-index-card.green { border: 1.5px solid #20f078; background: linear-gradient(145deg,#123c30,#102a29); animation: marketGreenBlink 1.35s infinite; }
 .market-index-card.mixed { border: 1.5px solid #ffd43b; background: linear-gradient(145deg,#3a3216,#202719); box-shadow: 0 0 14px rgba(255,212,59,.25); }
@@ -79,8 +79,53 @@ if manual_refresh or "market_cards_data" not in st.session_state or time.time() 
 st.markdown("### MARKET OVERVIEW")
 card_html = []
 card_data = st.session_state.get("market_cards_data", {})
-for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]:
+
+# India VIX is card six and a volatility filter, not a directional vote.
+vix_item = card_data.get("INDIA VIX", {})
+vix_filter_available = bool(vix_item and not vix_item.get("error") and
+                            all(k in vix_item for k in ("price", "today_open", "previous_close")))
+vix_selling_ok = False
+vix_filter_state = "VIX DATA UNAVAILABLE — OPTION SELLING BLOCKED"
+if vix_filter_available:
+    vix_value = float(vix_item["price"])
+    vix_open = float(vix_item["today_open"])
+    vix_previous_close = float(vix_item["previous_close"])
+    vix_below_open = vix_value < vix_open
+    vix_below_previous_close = vix_value < vix_previous_close
+    # The existing option-selling filter requires VIX to be below today's open.
+    vix_selling_ok = vix_below_open
+    if vix_below_open and vix_below_previous_close:
+        vix_filter_state, vix_css = "FAVOURABLE — BELOW OPEN & PREVIOUS CLOSE", "green"
+        vix_note = "Volatility is below both references. Selling may be considered after all other checks pass."
+    elif vix_below_open and not vix_below_previous_close:
+        vix_filter_state, vix_css = "POTENTIAL WINDOW — BELOW OPEN, ABOVE PREVIOUS CLOSE", "mixed"
+        vix_note = "VIX is cooling today but remains above yesterday's close. Confirm direction/range and liquidity."
+    elif not vix_below_open and vix_below_previous_close:
+        vix_filter_state, vix_css = "CAUTION — ABOVE OPEN, BELOW PREVIOUS CLOSE", "mixed"
+        vix_note = "VIX is rising today. Fresh credit-spread candidates are paused."
+    else:
+        vix_filter_state, vix_css = "AVOID FRESH SELLING — ABOVE BOTH", "red"
+        vix_note = "Volatility is above both references. Wait for VIX to fall below today's open."
+else:
+    vix_css = ""
+
+for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY", "INDIA VIX"]:
     item = card_data.get(label, {})
+    if label == "INDIA VIX":
+        if vix_filter_available:
+            card_html.append(
+                f'<div class="market-index-card {vix_css}">'
+                '<div class="market-index-name">INDIA VIX · SELLING FILTER</div>'
+                f'<div class="market-index-price">{vix_value:.2f}</div>'
+                f'<div class="market-index-state">{vix_filter_state}</div>'
+                f'<div class="market-index-meta">Open {vix_open:.2f} · Prev {vix_previous_close:.2f}<br>{vix_note}</div></div>')
+        else:
+            vix_error = item.get("error", "VIX data unavailable") if isinstance(item, dict) else "VIX data unavailable"
+            card_html.append(
+                '<div class="market-index-card"><div class="market-index-name">INDIA VIX · SELLING FILTER</div>'
+                '<div class="market-index-neutral">DATA UNAVAILABLE</div>'
+                f'<div class="market-index-meta">{vix_error}. New option-selling candidates paused.</div></div>')
+        continue
     if item.get("error") or not item:
         card_html.append(
             f'<div class="market-index-card"><div class="market-index-name">{label}</div>'
@@ -106,48 +151,6 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]:
         f'<div class="market-index-meta">Open {day_open:,.2f} · Prev {previous_close:,.2f}</div></div>')
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
-
-# India VIX is a separate option-selling filter, never a sixth directional index.
-# Falling VIX versus today's open is the preferred condition for considering
-# defined-risk credit spreads. The previous close distinguishes cooling from elevated VIX.
-vix_item = card_data.get("INDIA VIX", {})
-vix_filter_available = bool(vix_item and not vix_item.get("error") and
-                            all(k in vix_item for k in ("price", "today_open", "previous_close")))
-vix_selling_ok = False
-vix_filter_state = "VIX DATA UNAVAILABLE — OPTION SELLING BLOCKED"
-if vix_filter_available:
-    vix_value = float(vix_item["price"])
-    vix_open = float(vix_item["today_open"])
-    vix_previous_close = float(vix_item["previous_close"])
-    vix_below_open = vix_value < vix_open
-    vix_below_previous_close = vix_value < vix_previous_close
-    vix_selling_ok = vix_below_open
-    if vix_below_open and vix_below_previous_close:
-        vix_filter_state = "FAVOURABLE — VIX BELOW OPEN & PREVIOUS CLOSE"
-        vix_css = "green"
-        vix_note = "Volatility is lower than both references. Option selling may be considered only after all other checks pass."
-    elif vix_below_open and not vix_below_previous_close:
-        vix_filter_state = "POTENTIAL WINDOW — VIX BELOW OPEN, ABOVE PREVIOUS CLOSE"
-        vix_css = "mixed"
-        vix_note = "VIX is cooling today but remains above yesterday's close. Consider only with confirmed direction/range and strong liquidity."
-    elif not vix_below_open and vix_below_previous_close:
-        vix_filter_state = "CAUTION — VIX ABOVE OPEN, BELOW PREVIOUS CLOSE"
-        vix_css = "mixed"
-        vix_note = "Volatility is rising during today's session. New credit-spread candidates are paused."
-    else:
-        vix_filter_state = "AVOID FRESH SELLING — VIX ABOVE OPEN & PREVIOUS CLOSE"
-        vix_css = "red"
-        vix_note = "Volatility is higher than both references. Wait for VIX to cool below today's open."
-    st.markdown(
-        f'<div class="market-index-card {vix_css}" style="margin-top:10px;max-width:520px;">'
-        f'<div class="market-index-name">INDIA VIX · OPTION-SELLING FILTER</div>'
-        f'<div class="market-index-price">{vix_value:.2f}</div>'
-        f'<div class="market-index-state">{vix_filter_state}</div>'
-        f'<div class="market-index-meta">Open {vix_open:.2f} · Prev close {vix_previous_close:.2f}<br>{vix_note}</div></div>',
-        unsafe_allow_html=True)
-else:
-    vix_error = vix_item.get("error", "VIX data unavailable") if isinstance(vix_item, dict) else "VIX data unavailable"
-    st.warning("INDIA VIX: " + vix_error + ". Option-selling candidates are paused until the VIX filter has valid data.")
 
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
