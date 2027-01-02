@@ -144,6 +144,37 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
+# Combined market direction: all five indices plus the VIX filter.
+combo_labels = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+combo_states = {}
+combo_complete = True
+for combo_name in combo_labels:
+    combo_row = card_data.get(combo_name, {})
+    if not combo_row or combo_row.get("error") or any(k not in combo_row for k in ("price", "today_open", "previous_close")):
+        combo_complete = False
+        combo_states[combo_name] = "UNAVAILABLE"
+        continue
+    combo_price, combo_open, combo_prev = (float(combo_row["price"]), float(combo_row["today_open"]), float(combo_row["previous_close"]))
+    combo_states[combo_name] = "BUY" if combo_price > combo_open and combo_price > combo_prev else "SELL" if combo_price < combo_open and combo_price < combo_prev else "MIXED"
+combo_vix_state = "FALLING" if vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close else "RISING" if vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close else "MIXED" if vix_filter_available else "UNAVAILABLE"
+if not combo_complete or combo_vix_state == "UNAVAILABLE":
+    combo_direction, combo_css = "DATA UNAVAILABLE", "mixed"
+elif all(v == "BUY" for v in combo_states.values()) and combo_vix_state == "FALLING":
+    combo_direction, combo_css = "BUY", "green"
+elif all(v == "SELL" for v in combo_states.values()) and combo_vix_state == "RISING":
+    combo_direction, combo_css = "SELL", "red"
+else:
+    combo_direction, combo_css = "MIXED", "mixed"
+combo_details = " · ".join(f"{name}: {combo_states[name]}" for name in combo_labels) + f" · INDIA VIX: {combo_vix_state}"
+st.markdown(
+    f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
+    '<div class="market-index-name">ALL INDICES + INDIA VIX · COMBINED MARKET DIRECTION</div>'
+    f'<div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div>'
+    f'<div class="market-index-meta">{combo_details}</div>'
+    '<div class="market-index-meta">BUY = all 5 indices BUY + VIX FALLING · SELL = all 5 indices SELL + VIX RISING · Otherwise MIXED.</div></div>',
+    unsafe_allow_html=True
+)
+
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
 
