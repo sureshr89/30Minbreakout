@@ -209,7 +209,8 @@ st.markdown(
     f'<div class="market-index-meta">{combo_details}</div>'
     f'<div class="market-index-meta"><b>MARKET CONDITION:</b> {combo_condition}</div>'
     f'<div class="market-index-meta"><b>WHAT TO DO:</b> {combo_action}</div>'
-    f'<div class="market-index-meta"><b>DASHBOARD WILL:</b> {dashboard_action}</div></div>',
+    f'<div class="market-index-meta"><b>DASHBOARD WILL:</b> {dashboard_action}</div>'
+    f'<div class="market-index-meta"><b>COMBINATION:</b> {combo_index_signal} · {combo_vix_state} · {combo_direction} · {combo_condition}</div></div>',
     unsafe_allow_html=True
 )
 
