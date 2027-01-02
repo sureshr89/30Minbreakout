@@ -106,6 +106,35 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]:
         f'<div class="market-index-meta">Open {day_open:,.2f} · Prev {previous_close:,.2f}</div></div>')
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
+
+# India VIX is displayed as a separate volatility/risk filter. It does not count
+# as a sixth directional index in the existing five-index breadth confirmation.
+vix_item = card_data.get("INDIA VIX", {})
+if vix_item and not vix_item.get("error"):
+    vix_value = float(vix_item["price"])
+    if vix_value < 15:
+        vix_state, vix_css = "LOWER VOLATILITY", "green"
+        vix_note = "Options premiums may be relatively cheaper; still check actual IV and spreads."
+    elif vix_value < 20:
+        vix_state, vix_css = "MODERATE VOLATILITY", "mixed"
+        vix_note = "Normal-to-elevated movement risk; compare premiums with expected move."
+    elif vix_value < 25:
+        vix_state, vix_css = "HIGH VOLATILITY", "red"
+        vix_note = "Larger swings and wider premiums are possible; reduce risk and check spreads."
+    else:
+        vix_state, vix_css = "VERY HIGH VOLATILITY", "red"
+        vix_note = "Stress-like volatility; avoid forcing option-selling trades."
+    st.markdown(
+        f'<div class="market-index-card {vix_css}" style="margin-top:10px;max-width:420px;">'
+        f'<div class="market-index-name">INDIA VIX · VOLATILITY METER</div>'
+        f'<div class="market-index-price">{vix_value:.2f}</div>'
+        f'<div class="market-index-state">{vix_state}</div>'
+        f'<div class="market-index-meta">{vix_note}</div></div>',
+        unsafe_allow_html=True)
+else:
+    vix_error = vix_item.get("error", "VIX data unavailable") if isinstance(vix_item, dict) else "VIX data unavailable"
+    st.warning("INDIA VIX: " + vix_error + ". Volatility filter unavailable; existing five-index direction rule remains unchanged.")
+
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
 
