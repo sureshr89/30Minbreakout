@@ -171,7 +171,8 @@ st.markdown(
     '<div class="market-index-name">ALL INDICES + INDIA VIX · COMBINED MARKET DIRECTION</div>'
     f'<div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div>'
     f'<div class="market-index-meta">{combo_details}</div>'
-    '<div class="market-index-meta">BUY = all 5 indices BUY + VIX FALLING · SELL = all 5 indices SELL + VIX RISING · Otherwise MIXED.</div></div>',
+    '<div class="market-index-meta">BUY + FALLING = BUY · SELL + RISING = SELL</div>'
+    '<div class="market-index-meta">BUY + RISING = MIXED · SELL + FALLING = MIXED · Any mixed indices = MIXED</div></div>',
     unsafe_allow_html=True
 )
 
