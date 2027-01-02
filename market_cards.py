@@ -9,7 +9,6 @@ INDEX_CARDS = [
     ("SENSEX", "SENSEX", "BSE"),
     ("FIN NIFTY", "FINNIFTY", "NSE"),
     ("NIFTY MIDCAP 150", "NIFTY MIDCAP 150", "NSE"),
-    ("INDIA VIX", "INDIA VIX", "NSE"),
 ]
 
 def resolve_index_rows():
@@ -30,11 +29,6 @@ def resolve_index_rows():
     for label, symbol, exchange in INDEX_CARDS:
         matches = indices[(indices["SEM_EXM_EXCH_ID"] == exchange) &
                           (indices["SEM_TRADING_SYMBOL"] == symbol)]
-        if label == "INDIA VIX" and matches.empty:
-            # Dhan's master has used both INDIA VIX and INDIAVIX naming styles.
-            symbol_values = indices["SEM_TRADING_SYMBOL"].astype(str).str.upper().str.replace(" ", "", regex=False)
-            matches = indices[(indices["SEM_EXM_EXCH_ID"] == exchange) &
-                              (symbol_values == "INDIAVIX")]
         if label == "NIFTY MIDCAP 150" and matches.empty:
             # Match the exact index name in either Dhan trading or custom symbol;
             # never fall back to MIDCPNIFTY (Nifty Midcap Select).
@@ -101,3 +95,27 @@ def get_index_card_data(dhan):
         except Exception as exc:
             output[label] = {"error": f"{type(exc).__name__}: {exc}"}
     return output
+
+
+def calculate_manual_market_breadth(card_data):
+    """Summarize five index directions; never auto-select the options strategy side."""
+    names = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+    states, unavailable = {}, []
+    for name in names:
+        item = (card_data or {}).get(name) or {}
+        if item.get("error") or not all(k in item for k in ("price", "today_open", "previous_close")):
+            unavailable.append(name)
+            continue
+        price = float(item["price"])
+        opening = float(item["today_open"])
+        previous = float(item["previous_close"])
+        states[name] = "BUY" if price > opening and price > previous else "SELL" if price < opening and price < previous else "MIXED"
+    if unavailable or len(states) != 5:
+        overall = "DATA INCOMPLETE"
+    elif all(value == "BUY" for value in states.values()):
+        overall = "BUY"
+    elif all(value == "SELL" for value in states.values()):
+        overall = "SELL"
+    else:
+        overall = "MIXED"
+    return {"overall": overall, "states": states, "unavailable": unavailable}
