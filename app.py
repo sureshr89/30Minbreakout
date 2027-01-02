@@ -32,7 +32,7 @@ NSE_HOLIDAYS = {
 market_weekend = now_ist.weekday() >= 5
 market_holiday_name = NSE_HOLIDAYS.get(now_ist.date().isoformat())
 market_exchange_holiday = bool(market_holiday_name)
-market_closed = market_weekend or market_exchange_holiday
+market_closed = market_weekend or market_exchange_holiday or market_minutes_now >= (15 * 60 + 30)
 market_preopen = now_ist.weekday() < 5 and not market_exchange_holiday and market_minutes_now < (9 * 60 + 15)
 
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
@@ -219,99 +219,118 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
-# Combined market direction: all five indices plus the VIX filter.
-combo_labels = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
-combo_states = {}
-combo_complete = True
-for combo_name in combo_labels:
-    combo_row = card_data.get(combo_name, {})
-    if not combo_row or combo_row.get("error") or any(k not in combo_row for k in ("price", "today_open", "previous_close")):
-        combo_complete = False
-        combo_states[combo_name] = "UNAVAILABLE"
+# Seventh card: strict five-index alignment + India VIX, with the agreed nine-row guide.
+INDEX_SIGNAL_NAMES = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+index_states = {}
+indices_complete = True
+for index_name in INDEX_SIGNAL_NAMES:
+    row = card_data.get(index_name, {})
+    if not row or row.get("error") or any(k not in row for k in ("price", "today_open", "previous_close")):
+        indices_complete = False
+        index_states[index_name] = "UNAVAILABLE"
         continue
-    combo_price, combo_open, combo_prev = (float(combo_row["price"]), float(combo_row["today_open"]), float(combo_row["previous_close"]))
-    combo_states[combo_name] = "BUY" if combo_price > combo_open and combo_price > combo_prev else "SELL" if combo_price < combo_open and combo_price < combo_prev else "MIXED"
-combo_vix_state = "FALLING" if vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close else "RISING" if vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close else "MIXED" if vix_filter_available else "UNAVAILABLE"
-if market_preopen or market_closed:
-    combo_index_signal = "NOT OPEN" if market_preopen else "CLOSED"
-    combo_vix_state = "NOT OPEN" if market_preopen else "CLOSED"
-    combo_direction = "UNAVAILABLE"
-    combo_css = "mixed"
-elif not combo_complete or combo_vix_state == "UNAVAILABLE":
-    combo_direction, combo_css = "DATA UNAVAILABLE", "mixed"
-elif all(v == "BUY" for v in combo_states.values()) and combo_vix_state == "FALLING":
-    combo_direction, combo_css = "BUY", "green"
-elif all(v == "SELL" for v in combo_states.values()) and combo_vix_state == "RISING":
-    combo_direction, combo_css = "SELL", "red"
-else:
-    combo_direction, combo_css = "MIXED", "mixed"
-combo_details = " · ".join(f"{name}: {combo_states[name]}" for name in combo_labels) + f" · INDIA VIX: {combo_vix_state}"
-combo_index_signal = ("NOT OPEN" if market_preopen else
-                      "CLOSED" if market_closed else
-                      "BUY" if combo_complete and all(v == "BUY" for v in combo_states.values()) else
-                      "SELL" if combo_complete and all(v == "SELL" for v in combo_states.values()) else "MIXED")
-if not combo_complete or combo_vix_state == "UNAVAILABLE":
-    combo_condition = "DATA INCOMPLETE"
-    combo_action = "WAIT — do not act on an incomplete market reading."
-    dashboard_action = "Refresh market data; strategy recommendation stays blocked until required data is available."
-elif combo_index_signal == "BUY" and combo_vix_state == "FALLING":
-    combo_condition = "BULLISH TREND CONFIRMED BY INDEX + VIX COMBINATION"
-    combo_action = "BUY BIAS — consider bullish setups only after NIFTY price-action and option-liquidity confirmation."
-    dashboard_action = "Rank eligible bullish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
-elif combo_index_signal == "SELL" and combo_vix_state == "RISING":
-    combo_condition = "BEARISH TREND CONFIRMED BY INDEX + VIX COMBINATION"
-    combo_action = "SELL BIAS — consider bearish setups only after NIFTY price-action and option-liquidity confirmation."
-    dashboard_action = "Rank eligible bearish strategies; show NO TRADE if NIFTY confirmation or risk checks fail."
-elif combo_index_signal == "BUY" and combo_vix_state == "RISING":
-    combo_condition = "BULLISH INDEXES, RISING VOLATILITY — REVERSAL RISK"
-    combo_action = "WAIT — avoid treating the bullish index reading as a confirmed entry."
-    dashboard_action = "Check NIFTY swing structure, VWAP, volume and option-chain positioning for confirmation."
-elif combo_index_signal == "SELL" and combo_vix_state == "FALLING":
-    combo_condition = "BEARISH INDEXES, FALLING VOLATILITY — MOVE MAY BE PAUSING"
-    combo_action = "WAIT — bearish bias only; do not treat this as a confirmed SELL entry."
-    dashboard_action = "Check whether price remains below VWAP and whether downside structure and volume persist."
-elif combo_index_signal == "MIXED" and combo_vix_state == "FALLING":
-    combo_condition = "SIDEWAYS / CONSOLIDATING"
-    combo_action = "WAIT — avoid directional entries until the indices align."
-    dashboard_action = "Evaluate range strategies only if support, resistance, PCR and option liquidity validate them."
-elif combo_index_signal == "MIXED" and combo_vix_state == "RISING":
-    combo_condition = "VOLATILE / UNSETTLED — REVERSAL RISK"
-    combo_action = "WAIT — avoid assuming a direction while indices disagree."
-    dashboard_action = "Check for a confirmed breakout or breakdown; otherwise show NO TRADE."
-else:
-    combo_condition = "MIXED / CHOPPY MARKET"
-    combo_action = "WAIT — no clear directional edge."
-    dashboard_action = "Continue monitoring; only rank a strategy if its own setup and risk checks pass."
-combo_direction = ("UNAVAILABLE" if market_preopen or market_closed else
-                  combo_index_signal if ((combo_index_signal == "BUY" and combo_vix_state == "FALLING") or (combo_index_signal == "SELL" and combo_vix_state == "RISING")) else "MIXED")
-combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction == "SELL" else "mixed"
+    price = float(row["price"])
+    day_open = float(row["today_open"])
+    prev_close = float(row["previous_close"])
+    if price > day_open and price > prev_close:
+        index_states[index_name] = "BUY"
+    elif price < day_open and price < prev_close:
+        index_states[index_name] = "SELL"
+    else:
+        index_states[index_name] = "MIXED"
 
-# Show exactly one of the nine live combinations on the card.
-combo_condition_map = {
-    ("BUY", "FALLING"): "STRONG BULLISH TREND",
-    ("BUY", "MIXED"): "BULLISH BIAS — WAIT",
-    ("BUY", "RISING"): "REVERSAL RISK",
-    ("MIXED", "FALLING"): "SIDEWAYS MARKET",
-    ("MIXED", "MIXED"): "CHOPPY MARKET",
-    ("MIXED", "RISING"): "VOLATILE MARKET — REVERSAL RISK",
-    ("SELL", "FALLING"): "BEARISH MOVE PAUSING",
-    ("SELL", "MIXED"): "BEARISH BIAS — WAIT",
-    ("SELL", "RISING"): "STRONG BEARISH TREND",
-}
-combo_condition = ("MARKET NOT OPEN" if market_preopen else
-                   "MARKET CLOSED" if market_closed else
-                   combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE"))
-st.markdown(
-    f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
-    '<div class="market-index-name">ALL INDICES + INDIA VIX · LIVE COMBINATION</div>'
-    '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px" class="live-combo-grid">'
-    f'<div><div class="market-index-name">INDICES</div><div class="market-index-price" style="font-size:1.2rem">{combo_index_signal}</div></div>'
-    f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.2rem">{combo_vix_state}</div></div>'
-    f'<div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div></div>'
-    f'<div><div class="market-index-name">MARKET CONDITION</div><div class="market-index-state" style="font-size:.9rem">{combo_condition}</div></div>'
-    '</div></div>',
-    unsafe_allow_html=True
-)
+if not indices_complete or not vix_filter_available:
+    all_indices_signal = "DATA UNAVAILABLE"
+    vix_direction = "DATA UNAVAILABLE" if not vix_filter_available else "MIXED"
+    active_combo = None
+elif all(state == "BUY" for state in index_states.values()):
+    all_indices_signal = "BUY"
+    vix_direction = "FALLING" if vix_falling_now else "RISING" if vix_rising_now else "MIXED"
+    active_combo = (all_indices_signal, vix_direction)
+elif all(state == "SELL" for state in index_states.values()):
+    all_indices_signal = "SELL"
+    vix_direction = "FALLING" if vix_falling_now else "RISING" if vix_rising_now else "MIXED"
+    active_combo = (all_indices_signal, vix_direction)
+else:
+    all_indices_signal = "MIXED"
+    vix_direction = "FALLING" if vix_falling_now else "RISING" if vix_rising_now else "MIXED"
+    active_combo = (all_indices_signal, vix_direction)
+
+market_rows = [
+    ("BUY", "FALLING", "BUY", "Strong bullish trend – Buyers in control; reversal risk relatively lower.", "Naked CE, Bull Call Spread"),
+    ("BUY", "MIXED", "MIXED", "Bullish but uncertain – Upward bias, but sideways movement or reversal is possible.", "Bull Call Spread, Call Debit Spread"),
+    ("BUY", "RISING", "MIXED", "Bullish but highly volatile – Upward movement with increased reversal risk.", "Bull Call Spread, Call Ratio Spread"),
+    ("MIXED", "FALLING", "MIXED", "Sideways / consolidating – Limited directional movement; breakout may occur later.", "Iron Condor, Short Strangle"),
+    ("MIXED", "MIXED", "MIXED", "Uncertain / choppy market – No clear direction; sudden moves possible.", "No trade; wait for clarity"),
+    ("MIXED", "RISING", "MIXED", "Sideways but highly volatile – Sharp moves or sudden breakout in either direction possible.", "No trade; defined-risk strategies only after confirmation"),
+    ("SELL", "FALLING", "MIXED", "Bearish but weakening – Selling pressure exists, but a bounce or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
+    ("SELL", "MIXED", "MIXED", "Bearish but uncertain – Downward bias, but sideways movement or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
+    ("SELL", "RISING", "SELL", "Strong bearish trend – Sellers in control; volatility is expanding.", "Naked PE, Bear Put Spread"),
+]
+market_lookup = {(idx, vix): (signal, condition, strategies)
+                 for idx, vix, signal, condition, strategies in market_rows}
+active_result = market_lookup.get(active_combo) if active_combo else None
+
+if market_preopen or market_closed:
+    card_signal = "UNAVAILABLE"
+    card_condition = "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED"
+    card_strategies = "No live suggestion outside market hours."
+    card_css = "mixed"
+elif active_result:
+    card_signal, card_condition, card_strategies = active_result
+    card_css = "green" if card_signal == "BUY" else "red" if card_signal == "SELL" else "mixed"
+else:
+    card_signal = "DATA UNAVAILABLE"
+    card_condition = "One or more index/VIX readings are missing or stale."
+    card_strategies = "No suggestion until all six market readings are available."
+    card_css = "mixed"
+
+def _html_escape(value):
+    return (str(value).replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
+
+table_rows = []
+for number, (idx, vix, signal, condition, strategies) in enumerate(market_rows, start=1):
+    is_active = active_combo == (idx, vix) and not (market_preopen or market_closed) and indices_complete and vix_filter_available
+    row_class = ' class="active-combination"' if is_active else ""
+    table_rows.append(
+        f"<tr{row_class}><td>{number}</td><td>{idx}</td><td>{vix}</td>"
+        f"<td><strong>{signal}</strong></td><td>{_html_escape(condition)}</td>"
+        f"<td>{_html_escape(strategies)}</td></tr>"
+    )
+
+st.markdown("""
+<style>
+.combo-table-wrap { overflow-x:auto; margin-top:12px; }
+.combo-table { width:100%; border-collapse:collapse; min-width:720px; font-size:.78rem; }
+.combo-table th,.combo-table td { border:1px solid #40516a; padding:8px 9px; text-align:left; vertical-align:top; }
+.combo-table th { background:#17263a; color:#dce8f7; }
+.combo-table tr.active-combination { background:#244b37; outline:2px solid #20f078; outline-offset:-2px; }
+.combo-table tr.active-combination td { font-weight:700; color:#fff; }
+.combo-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:12px; }
+@media(max-width:700px) { .combo-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+""", unsafe_allow_html=True)
+card_seventh_html = f"""
+<div class="market-index-card {card_css}" style="margin-top:10px;min-height:0">
+  <div class="market-index-name">ALL FIVE INDICES + INDIA VIX · LIVE COMBINATION</div>
+  <div class="combo-summary">
+    <div><div class="market-index-name">FIVE-INDEX ALIGNMENT</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(all_indices_signal)}</div></div>
+    <div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(vix_direction)}</div></div>
+    <div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(card_signal)}</div></div>
+  </div>
+  <div style="margin-top:12px"><div class="market-index-name">MARKET CONDITION</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_condition)}</div></div>
+  <div style="margin-top:10px"><div class="market-index-name">SUITABLE OPTIONS STRATEGIES</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_strategies)}</div></div>
+  <div class="combo-table-wrap">
+    <table class="combo-table">
+      <thead><tr><th>#</th><th>Indices</th><th>VIX</th><th>Final signal</th><th>Market condition</th><th>Suitable options strategies</th></tr></thead>
+      <tbody>{''.join(table_rows)}</tbody>
+    </table>
+  </div>
+  <div class="market-index-meta">The highlighted row is the current live combination. BUY/SELL index alignment requires all five indices to agree; no majority signal is used.</div>
+</div>
+"""
+st.markdown(card_seventh_html, unsafe_allow_html=True)
 
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
@@ -417,7 +436,7 @@ if opt and (option_age_seconds is None or option_age_seconds > 90):
 if opt:
     sig = opt.get("signal", "WAIT")
     market_data = st.session_state.get("market_cards_data", {})
-    directional_labels = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+    directional_labels = ["NIFTY"]
     directional_rows = [market_data.get(name, {}) for name in directional_labels]
     indices_complete = all(row and not row.get("error") and
                            all(k in row for k in ("price", "today_open", "previous_close"))
@@ -491,11 +510,11 @@ if opt:
         future_confirm_signal = "UNAVAILABLE"
         future_confirm_reason = f"{type(future_exc).__name__}: {future_exc}"
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
-    # The five-index/VIX matrix selects the strategy family. NIFTY's own
-    # completed-candle signal remains a required price-action confirmation.
-    bullish = (five_index_signal == "BUY" and vix_direction == "FALLING"
+    # NIFTY spot and futures determine direction; India VIX selects the
+    # preferred strategy family without overriding price-action confirmation.
+    bullish = (five_index_signal == "BUY" and vix_filter_available
                and future_confirm_signal == "BUY" and sig.startswith("BUY CE") and entry_window_open)
-    bearish = (five_index_signal == "SELL" and vix_direction == "RISING"
+    bearish = (five_index_signal == "SELL" and vix_filter_available
                and future_confirm_signal == "SELL" and sig.startswith("BUY PE") and entry_window_open)
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
@@ -503,7 +522,7 @@ if opt:
         spot_now is not None and support_now is not None and resistance_now is not None
         and min(support_now, resistance_now) <= spot_now <= max(support_now, resistance_now)
     )
-    # Range-bound strategies require a mixed index basket, falling VIX,
+    # Range-bound strategies require mixed NIFTY conditions, falling VIX,
     # NIFTY WAIT, mixed futures and spot bounded by OI support/resistance.
     market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
     market_cards_fresh = market_cards_age <= 90
@@ -527,15 +546,15 @@ if opt:
     bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
     buy_pe_mode = bearish and vix_direction == "RISING"
     bear_put_mode = bearish and vix_direction in ("FALLING", "MIXED")
-    signal_title = ("BUY CE — FIVE INDICES BUY + VIX FALLING" if buy_ce_mode else
-                    "BULL CALL DEBIT SPREAD — FIVE INDICES BUY + VIX " + vix_direction if bull_call_mode else
-                    "BUY PE — FIVE INDICES SELL + VIX RISING" if buy_pe_mode else
-                    "BEAR PUT DEBIT SPREAD — FIVE INDICES SELL + VIX " + vix_direction if bear_put_mode else
+    signal_title = ("BUY CE — NIFTY BUY + VIX FALLING" if buy_ce_mode else
+                    "BULL CALL DEBIT SPREAD — NIFTY BUY + VIX " + vix_direction if bull_call_mode else
+                    "BUY PE — NIFTY SELL + VIX RISING" if buy_pe_mode else
+                    "BEAR PUT DEBIT SPREAD — NIFTY SELL + VIX " + vix_direction if bear_put_mode else
                     "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
                     "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
                     "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
                     "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
-                    "WAIT — FIVE-INDEX / NIFTY PRICE ACTION NOT CONFIRMED")
+                    "WAIT — NIFTY PRICE ACTION NOT CONFIRMED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
     chain_for_sell = st.session_state.get("option_chain_master")
     spot_for_sell = opt.get("spot")
@@ -674,7 +693,7 @@ if opt:
             if debit <= 0 or debit >= min(lower_width,upper_width): return
             legs = [dict(lower,quantity=1),dict(middle,role="short",quantity=2),dict(upper,quantity=1)]
             metrics = {"net_debit":debit,"max_loss":debit,
-                       "max_profit":lower_width-debit,
+                       "max_profit":min(lower_width,upper_width)-debit,
                        "breakeven":lower["strike"]+debit,
                        "upper_be":middle["strike"]+lower_width-debit}
             add_strategy("Long Call Butterfly (1:2:1)", legs, metrics,
@@ -719,15 +738,14 @@ if opt:
                          "Defined-risk bearish debit spread; requires a liquid long put and a farther-OTM short put.", "debit")
             build_ratio_backspread("PE")
         elif neutral:
-            if neutral:
-                short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
-                short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
-                hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
-                hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
-                condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
-                condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
-                add_strategy("Iron Condor", condor_legs, condor_metrics,
-                             "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
+            short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+            short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+            hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
+            hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
+            condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
+            condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
+            add_strategy("Iron Condor", condor_legs, condor_metrics,
+                         "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
 
             # Protected ATM short straddle (Iron Butterfly).
             def find_atm_short(side):
@@ -769,35 +787,13 @@ if opt:
                              "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
                 build_long_call_butterfly()
 
-            # Long volatility: buy both sides where the market is mixed and a
-            # directional or range-selling setup has not been confirmed.
-            straddle_ce = find_long_leg("CE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
-            straddle_pe = find_long_leg("PE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
-            if neutral and straddle_ce and straddle_pe:
-                debit = straddle_ce["ask"] + straddle_pe["ask"]
-                metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
-                           "breakeven":straddle_ce["strike"]+debit,
-                           "upper_be":straddle_ce["strike"]+debit,
-                           "lower_be":straddle_pe["strike"]-debit}
-                add_strategy("Long Straddle", [straddle_ce, straddle_pe], metrics,
-                             "Buy near-ATM CE and PE for a large move either way; premium decay and implied-volatility crush are important risks.", "long")
-
-            strangle_ce = find_long_leg("CE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
-            strangle_pe = find_long_leg("PE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
-            if neutral and strangle_ce and strangle_pe:
-                debit = strangle_ce["ask"] + strangle_pe["ask"]
-                metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
-                           "breakeven":strangle_ce["strike"]+debit,
-                           "upper_be":strangle_ce["strike"]+debit,
-                           "lower_be":strangle_pe["strike"]-debit}
-                add_strategy("Long Strangle", [strangle_ce, strangle_pe], metrics,
-                             "Buy OTM CE and PE for a larger-than-implied move; lower cost than a straddle but needs a larger move.", "long")
+            # Long straddles/strangles are deliberately not auto-generated: no event/IV edge model is integrated.
 
         # Keep every fully validated candidate for the current confirmed market
         # regime. Rank candidates instead of forcing one matrix-mapped strategy.
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
-        st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
+        st.caption(f"NIFTY signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
         st.caption("Coverage note: covered calls are held back until the app can confirm owned NIFTY-equivalent holdings and quantity. Unhedged short straddles/strangles are deliberately excluded because their loss and margin exposure are not bounded by the current risk model.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
@@ -870,147 +866,7 @@ with st.expander("MASTER ANALYSIS · CE & PE OPTION CHAIN", expanded=False):
         st.info("Waiting for the scheduled NIFTY CE/PE analysis or valid Dhan data.")
 
 
-# NSE cash-equity 5-minute breakout scanner. The universe is a bounded
-# liquid large-cap list to keep Dhan request volume controlled.
-NSE_SCAN_SYMBOLS = [
-    "RELIANCE","HDFCBANK","ICICIBANK","INFY","TCS","ITC","LT","SBIN","BHARTIARTL",
-    "AXISBANK","KOTAKBANK","HINDUNILVR","BAJFINANCE","MARUTI","SUNPHARMA","TITAN",
-    "ULTRACEMCO","NTPC","TATAMOTORS","M&M","POWERGRID","TATASTEEL","ONGC","ADANIENT",
-    "JSWSTEEL","COALINDIA","WIPRO","HCLTECH","TECHM","GRASIM","BAJAJFINSV","NESTLEIND",
-    "INDUSINDBK","DRREDDY","CIPLA","EICHERMOT","APOLLOHOSP","DIVISLAB","HEROMOTOCO",
-    "BRITANNIA","BPCL","HINDALCO","SBILIFE","HDFCLIFE","ASIANPAINT","TRENT","BEL",
-    "ADANIPORTS","SHRIRAMFIN","TATACONSUM"
-]
-NSE_MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
-
-def resolve_nse_cash_stocks():
-    master = pd.read_csv(NSE_MASTER_URL, low_memory=False)
-    master.columns = master.columns.astype(str).str.strip()
-    required = {"SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_SEGMENT",
-                "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"}
-    if not required.issubset(master.columns):
-        raise RuntimeError("Dhan scrip master is missing NSE cash-equity fields.")
-    for col in ("SEM_EXM_EXCH_ID", "SEM_SEGMENT", "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"):
-        master[col] = master[col].fillna("").astype(str).str.upper().str.strip()
-    cash = master[(master["SEM_EXM_EXCH_ID"] == "NSE") &
-                  (master["SEM_SEGMENT"] == "E") &
-                  (master["SEM_INSTRUMENT_NAME"].isin(["EQUITY", ""]))].copy()
-    resolved = {}
-    for symbol in NSE_SCAN_SYMBOLS:
-        matches = cash[cash["SEM_TRADING_SYMBOL"] == symbol]
-        if len(matches) == 1:
-            item = matches.iloc[0]
-            resolved[symbol] = {"symbol":symbol, "security_id":str(item["SEM_SMST_SECURITY_ID"]),
-                "exchange_segment":"NSE_EQ", "instrument_type":"EQUITY", "kind":"STOCK", "lot_size":1}
-    return resolved
-
-def evaluate_nse_breakout(symbol, candles, direction):
-    z = candles.sort_index().copy()
-    if z.index.tz is None: z.index = z.index.tz_localize(IST)
-    else: z.index = z.index.tz_convert(IST)
-    z = z.between_time("09:15", "15:30")
-    bars = z.resample("5min", origin="start_day", offset="15min", label="left", closed="left").agg(
-        {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna()
-    now = pd.Timestamp.now(tz=IST)
-    bars = bars[(bars.index + pd.Timedelta(minutes=5)) <= now]
-    today = now.date()
-    today_bars = bars[bars.index.date == today]
-    prior_bars = bars[bars.index.date < today]
-    if len(today_bars) < 11 or prior_bars.empty: return None
-    last = today_bars.iloc[-1]
-    prev_close = float(prior_bars.groupby(prior_bars.index.date).tail(1)["close"].iloc[-1])
-    today_open = float(today_bars["open"].iloc[0])
-    closes = today_bars["close"]
-    ema9 = closes.ewm(span=9, adjust=False).mean()
-    typical = (today_bars["high"] + today_bars["low"] + closes) / 3
-    vol_cum = today_bars["volume"].cumsum()
-    vwap = (typical * today_bars["volume"]).cumsum() / vol_cum.replace(0, pd.NA)
-    ema_now, vwap_now = float(ema9.iloc[-1]), float(vwap.iloc[-1])
-    op, hi, lo, close = (float(last[k]) for k in ("open","high","low","close"))
-    # Only the breakout candle is assessed: it opens on one side of both
-    # indicator values, trades through both, and closes beyond both.
-    cross_up = op < ema_now and op < vwap_now and hi >= max(ema_now,vwap_now) and close > ema_now and close > vwap_now
-    cross_down = op > ema_now and op > vwap_now and lo <= min(ema_now,vwap_now) and close < ema_now and close < vwap_now
-    average_volume = float(today_bars["volume"].iloc[-11:-1].mean())
-    volume_ratio = float(last["volume"]) / average_volume if average_volume > 0 else 0
-    if volume_ratio < 1.5: return None
-    if direction == "BUY":
-        if not (cross_up and close > today_open and close > prev_close): return None
-        stop = lo
-    else:
-        if not (cross_down and close < prev_close): return None
-        stop = hi
-    risk = abs(close-stop)
-    if risk <= 0: return None
-    qty = int(1500 // risk)
-    if qty < 1: return None
-    target = close + 2*risk if direction == "BUY" else close - 2*risk
-    return {"Stock":symbol,"Signal":direction,"Entry ₹":round(close,2),
-        "Stop loss ₹":round(stop,2),"Target ₹ (1:2)":round(target,2),
-        "Risk/share ₹":round(risk,2),"Quantity":qty,"Planned risk ₹":round(qty*risk,2),
-        "Latest 5m volume":int(last["volume"]),"Previous 10 avg volume":round(average_volume,0),
-        "Volume multiple":round(volume_ratio,2),"EMA 9 ₹":round(ema_now,2),"VWAP ₹":round(vwap_now,2),
-        "Breakout high ₹":round(hi,2),"Breakout low ₹":round(lo,2)}
-
-def run_nse_stock_scan(dhan, direction):
-    if direction not in ("BUY","SELL"): return pd.DataFrame(), "All five indices must agree BUY or SELL."
-    master = pd.read_csv(NSE_MASTER_URL, low_memory=False)
-    master.columns = master.columns.astype(str).str.strip()
-    for col in ("SEM_EXM_EXCH_ID","SEM_SEGMENT","SEM_INSTRUMENT_NAME","SEM_TRADING_SYMBOL"):
-        master[col] = master[col].fillna("").astype(str).str.upper().str.strip()
-    cash = master[(master["SEM_EXM_EXCH_ID"]=="NSE") & (master["SEM_SEGMENT"]=="E") &
-                  (master["SEM_INSTRUMENT_NAME"].isin(["EQUITY",""])) ]
-    rows = {str(r["SEM_TRADING_SYMBOL"]):r for _,r in cash.iterrows()}
-    results, errors = [], []
-    for symbol in NSE_SCAN_SYMBOLS:
-        row = rows.get(symbol)
-        if row is None: continue
-        try:
-            instrument = {"symbol":symbol,"security_id":str(row["SEM_SMST_SECURITY_ID"]),
-                "exchange_segment":"NSE_EQ","instrument_type":"EQUITY","kind":"STOCK","lot_size":1}
-            candles = fetch_minutes(dhan, instrument, lookback_days=7)
-            result = evaluate_nse_breakout(symbol,candles,direction)
-            if result: results.append(result)
-        except Exception as exc:
-            errors.append(f"{symbol}: {type(exc).__name__}: {exc}")
-    frame = pd.DataFrame(results)
-    if not frame.empty: frame = frame.sort_values(["Volume multiple","Planned risk ₹"],ascending=[False,True])
-    return frame, f"Scanned {len(NSE_SCAN_SYMBOLS)} selected large-cap NSE shares; {len(errors)} data errors; {len(frame)} qualifying."
-
-# Scanner data is fetched at most once every five minutes; the one-minute
-# Streamlit rerun only redraws the cached result. Manual refresh forces a scan.
-if not market_preopen and not market_closed and market_minutes_now >= 570:
-    scan_direction = combo_index_signal if combo_complete else "MIXED"
-    scan_due = time.time() - st.session_state.get("stock_scan_at", 0) >= 300
-    if manual_refresh or "stock_scan_data" not in st.session_state or scan_due:
-        try:
-            scan_dhan = connect()
-            scan_frame, scan_note = run_nse_stock_scan(scan_dhan, scan_direction)
-            st.session_state.stock_scan_data = scan_frame
-            st.session_state.stock_scan_note = scan_note
-            st.session_state.stock_scan_direction = scan_direction
-            st.session_state.stock_scan_error = None
-        except Exception as exc:
-            st.session_state.stock_scan_data = pd.DataFrame()
-            st.session_state.stock_scan_error = f"{type(exc).__name__}: {exc}"
-        st.session_state.stock_scan_at = time.time()
-
-st.markdown("### NSE STOCK BREAKOUT · MASTER SIGNAL TABLE")
-st.caption("Selected 50 liquid large-cap NSE cash shares · Completed 5-minute candles · Same breakout candle must open below/above BOTH EMA 9 and VWAP, cross both, and close beyond both. Volume ≥ 1.5× previous 10 completed candles. Risk cap ₹1,500 per share position; target 1:2.")
-if market_preopen or market_closed:
-    st.info("Stock scanner is paused while the NSE cash market is closed.")
-elif combo_index_signal not in ("BUY","SELL") or not combo_complete:
-    st.warning("NO TRADE — all five indices are not aligned in one direction. Stock BUY/SELL scanning is blocked.")
-elif st.session_state.get("stock_scan_error"):
-    st.error("Stock scanner unavailable: " + st.session_state.stock_scan_error)
-else:
-    scan_df = st.session_state.get("stock_scan_data", pd.DataFrame())
-    st.caption(st.session_state.get("stock_scan_note","Waiting for the first five-minute scan.") + " · Refresh cadence: 5 minutes.")
-    if scan_df is not None and not scan_df.empty:
-        st.dataframe(scan_df,use_container_width=True,hide_index=True)
-    else:
-        st.info("NO QUALIFYING STOCK SIGNAL — none of the selected shares passed every breakout, volume, index-alignment and risk rule.")
-
+# NIFTY options dashboard: individual-stock scanning and equity data are intentionally excluded.
 
 mantras = [
     ("ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "Lord Ganesha"),
