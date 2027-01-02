@@ -11,6 +11,31 @@ from market_cards import get_index_card_data
 from dhan_client import fetch_minutes
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future, enrich_option_chain_snapshot
 
+
+def get_latest_three_minute_volume(dhan):
+    """Return the latest completed 3-minute NIFTY futures candle volume for display only."""
+    future = resolve_near_future("NIFTY", "NSE")
+    candles = fetch_minutes(dhan, future, lookback_days=3)
+    now = pd.Timestamp.now(tz="Asia/Kolkata")
+    completed_minutes = candles[(candles.index + pd.Timedelta(minutes=1)) <= now].copy()
+    if completed_minutes.empty:
+        raise RuntimeError("No completed one-minute futures candles are available")
+    # Dhan timestamps are candle starts. Align 3-minute buckets to the 09:15 IST session open.
+    bars = completed_minutes["volume"].resample(
+        "3min", origin="start_day", offset="15min", label="right", closed="left"
+    ).sum().dropna()
+    bars = bars[bars.index <= now]
+    if bars.empty:
+        raise RuntimeError("No completed 3-minute futures candle is available")
+    end_time = bars.index[-1]
+    start_time = end_time - pd.Timedelta(minutes=3)
+    constituent = completed_minutes[(completed_minutes.index >= start_time) &
+                                    (completed_minutes.index < end_time)]
+    if constituent.empty or constituent.index.min() > start_time:
+        raise RuntimeError("Latest 3-minute candle is incomplete; waiting for the next update")
+    return {"volume": int(bars.iloc[-1]), "start": start_time, "end": end_time,
+            "symbol": future["symbol"]}
+
 IST = ZoneInfo("Asia/Kolkata")
 
 # Configurable baseline liquidity gates for every option leg.
@@ -223,6 +248,30 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
         f'<div class="market-index-meta">Open {day_open:,.2f} · Prev {previous_close:,.2f}</div></div>')
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
+
+# Standalone 3-minute NIFTY futures volume card. This is display-only and is not used by signals.
+if market_preopen or market_closed:
+    st.session_state.pop("three_minute_volume_card", None)
+elif "three_minute_volume_card" not in st.session_state or time.time() - st.session_state.get("three_minute_volume_card_at", 0) >= 180:
+    try:
+        volume_dhan = connect()
+        st.session_state.three_minute_volume_card = get_latest_three_minute_volume(volume_dhan)
+        st.session_state.three_minute_volume_error = None
+    except Exception as exc:
+        st.session_state.three_minute_volume_card = None
+        st.session_state.three_minute_volume_error = f"{type(exc).__name__}: {exc}"
+    st.session_state.three_minute_volume_card_at = time.time()
+
+volume_card = st.session_state.get("three_minute_volume_card")
+st.markdown("### NIFTY FUTURES · 3-MINUTE VOLUME")
+if volume_card:
+    volume_left, volume_right = st.columns(2)
+    volume_left.metric("Latest completed 3-minute volume", f"{volume_card['volume']:,}")
+    volume_right.metric("Candle", f"{volume_card['start'].strftime('%H:%M')}–{volume_card['end'].strftime('%H:%M')} IST")
+    st.caption(f"{volume_card['symbol']} · REST candle volume · Display only; not used in market direction or strategy signals.")
+else:
+    st.caption(st.session_state.get("three_minute_volume_error") or
+               ("Market not open" if market_preopen else "Market closed" if market_closed else "Waiting for completed 3-minute candle data"))
 
 # Seventh card: strict five-index alignment + India VIX, with the agreed nine-row guide.
 INDEX_SIGNAL_NAMES = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
