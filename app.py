@@ -106,9 +106,10 @@ h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
 .market-index-bearish { color: #ff6478; font-size: .72rem; font-weight: 850; }
 .market-index-neutral { color: #aebed2; font-size: .72rem; font-weight: 700; }
 .market-index-meta { color: #9aabc2; font-size: .68rem; line-height: 1.5; margin-top: 7px; }
-.prayer { margin-top: 1rem; padding: .9rem .6rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); }
+.prayer { margin-top: 1rem; padding: .9rem .8rem 1.4rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); min-width: 0; overflow: hidden; }
+.prayer-line { max-width: 100%; padding: 0 .5rem; box-sizing: border-box; overflow-wrap: anywhere; white-space: normal; }
 @media (max-width: 700px) {
-  .block-container { padding: .8rem .65rem 1.5rem !important; }
+  .block-container { padding: 2.6rem .65rem 2.5rem !important; }
   .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .4rem !important; }
   .stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .1rem !important; }
   h1 { font-size: 1.65rem !important; line-height: 1.22 !important; margin-bottom: .3rem !important; }
@@ -121,11 +122,13 @@ h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
   [data-testid="stExpander"] summary p { font-size: 13.5px !important; line-height: 1.35 !important; }
   .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .live-combo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-  .market-index-card { padding: 9px 8px; min-height: 92px; border-radius: 10px; }
+  .market-index-card { padding: 9px 8px; min-height: 76px; border-radius: 10px; }
   .market-index-name { font-size: .67rem; }
   .market-index-price { font-size: 1.05rem; margin: 5px 0 3px; }
   .market-index-state, .market-index-mixed, .market-index-neutral { font-size: .61rem; }
   .market-index-meta { font-size: .58rem; line-height: 1.35; }
+  .prayer { padding: .85rem .55rem 2rem; margin-bottom: .75rem; }
+  .prayer-line { font-size: .82rem !important; line-height: 1.4 !important; padding: 0 1rem; }
 }
 </style>
 """, unsafe_allow_html=True)
@@ -1017,7 +1020,7 @@ mantra_index = int(datetime.now(IST).timestamp() // 60) % len(mantras)
 devanagari, transliteration, deity = mantras[mantra_index]
 st.markdown(
     f'<div class="prayer"><div style="font-size:.75rem;letter-spacing:.12em;color:#d9b96e;">🙏 DAILY PRAYER</div>'
-    f'<div style="font-size:1.35rem;font-weight:700;color:#ffe2a0;margin:.35rem 0;">{devanagari}</div>'
-    f'<div style="font-size:.85rem;color:#e8d5b2;">{transliteration} · {deity}</div></div>',
+    f'<div class="prayer-line" style="font-size:1.35rem;font-weight:700;color:#ffe2a0;margin:.35rem 0;">{devanagari}</div>'
+    f'<div class="prayer-line" style="font-size:.85rem;color:#e8d5b2;">{transliteration} · {deity}</div></div>',
     unsafe_allow_html=True,
 )
