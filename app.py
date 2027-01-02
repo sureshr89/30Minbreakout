@@ -10,7 +10,6 @@ from dhan_client import connect
 from market_cards import get_index_card_data
 from dhan_client import fetch_minutes
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future, enrich_option_chain_snapshot
-from volume_pressure import calculate_three_minute_pressure
 
 IST = ZoneInfo("Asia/Kolkata")
 
