@@ -262,7 +262,7 @@ else:
     active_combo = (all_indices_signal, vix_direction)
 
 market_rows = [
-    ("BUY", "FALLING", "BUY", "Strong bullish trend – Buyers in control; reversal risk relatively lower.", "Naked CE, Bull Call Spread"),
+    ("BUY", "FALLING", "BUY", "Strong bullish trend – Buyers in control; reversal risk relatively lower.", "Buy Call (CE), Bull Call Debit Spread"),
     ("BUY", "MIXED", "MIXED", "Bullish but uncertain – Upward bias, but sideways movement or reversal is possible.", "Bull Call Spread, Call Debit Spread"),
     ("BUY", "RISING", "MIXED", "Bullish but highly volatile – Upward movement with increased reversal risk.", "Bull Call Spread, Call Ratio Spread"),
     ("MIXED", "FALLING", "MIXED", "Sideways / consolidating – Limited directional movement; breakout may occur later.", "Iron Condor, Short Strangle"),
@@ -270,7 +270,7 @@ market_rows = [
     ("MIXED", "RISING", "MIXED", "Sideways but highly volatile – Sharp moves or sudden breakout in either direction possible.", "No trade; defined-risk strategies only after confirmation"),
     ("SELL", "FALLING", "MIXED", "Bearish but weakening – Selling pressure exists, but a bounce or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
     ("SELL", "MIXED", "MIXED", "Bearish but uncertain – Downward bias, but sideways movement or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
-    ("SELL", "RISING", "SELL", "Strong bearish trend – Sellers in control; volatility is expanding.", "Naked PE, Bear Put Spread"),
+    ("SELL", "RISING", "SELL", "Strong bearish trend – Sellers in control; volatility is expanding.", "Buy Put (PE), Bear Put Debit Spread"),
 ]
 market_lookup = {(idx, vix): (signal, condition, strategies)
                  for idx, vix, signal, condition, strategies in market_rows}
@@ -438,7 +438,13 @@ def build_credit_strategy(legs):
     for side in ("CE", "PE"):
         short = next((x for x in legs if x["side"] == side and x["role"] == "short"), None)
         hedge = next((x for x in legs if x["side"] == side and x["role"] == "hedge"), None)
-        if short and hedge: widths.append(abs(short["strike"] - hedge["strike"]))
+        if short and hedge:
+            # Protective call wings must be higher; protective put wings lower.
+            if (side == "CE" and hedge["strike"] <= short["strike"]) or (
+                side == "PE" and hedge["strike"] >= short["strike"]
+            ):
+                return None
+            widths.append(abs(short["strike"] - hedge["strike"]))
     if credit <= 0 or not widths or credit >= max(widths): return None
     ce = next((x for x in legs if x["side"] == "CE" and x["role"] == "short"), None)
     pe = next((x for x in legs if x["side"] == "PE" and x["role"] == "short"), None)
@@ -725,9 +731,10 @@ if opt:
                 # (the spread valley) or at zero underlying price.
                 zero_price_loss = short["strike"] - 2 * long["strike"] + net_debit
                 max_loss = max(width + net_debit, zero_price_loss, net_debit)
-                max_profit = max(0.0, 2 * long["strike"] - short["strike"] - net_debit)
+                low_breakeven = 2 * long["strike"] - short["strike"] - net_debit
+                max_profit = max(0.0, low_breakeven)
                 metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":max_profit,
-                           "breakeven":2 * long["strike"] - short["strike"] - net_debit,
+                           "breakeven":low_breakeven if low_breakeven > 0 else None,
                            "upper_be":short["strike"] + net_debit}
                 name = "Put Ratio Backspread (1:2)"
                 reason = "Sell 1 nearer-OTM put and buy 2 farther-OTM puts. Maximum downside payoff is capped by the underlying reaching zero; verify the calculated worst-case loss."
@@ -887,7 +894,8 @@ if opt:
                         if m.get("lower_be") is not None: st.write(f"Lower expiry breakeven: **{m['lower_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. These are planning thresholds, not guaranteed stop fills.")
                     elif item["kind"] in ("debit", "backspread"):
-                        st.write(f"Net debit: **{m['net_debit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
+                        breakeven_text = f"{m['breakeven']:.2f}" if m.get("breakeven") is not None else "No lower breakeven above zero"
+                        st.write(f"Net debit: **{m['net_debit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{breakeven_text}**")
                         if item["kind"] == "backspread" and m.get("upper_be") is not None:
                             st.write(f"Second expiry breakeven: **{m['upper_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. Premium quotes can move quickly.")
