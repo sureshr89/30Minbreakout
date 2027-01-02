@@ -267,7 +267,7 @@ elif combo_index_signal == "BUY" and combo_vix_state == "RISING":
     combo_action = "WAIT — avoid treating the bullish index reading as a confirmed entry."
     dashboard_action = "Check NIFTY swing structure, VWAP, volume and option-chain positioning for confirmation."
 elif combo_index_signal == "SELL" and combo_vix_state == "FALLING":
-    combo_condition = "BEARISH INDEXES, FALLING VOLATILITY — MOVE MAY BE PAUSING"
+    combo_condition = "BEARISH NIFTY, FALLING VOLATILITY — CAUTION"
     combo_action = "WAIT — bearish bias only; do not treat this as a confirmed SELL entry."
     dashboard_action = "Check whether price remains below VWAP and whether downside structure and volume persist."
 elif combo_index_signal == "MIXED" and combo_vix_state == "FALLING":
@@ -288,15 +288,15 @@ combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction ==
 
 # Show exactly one of the nine live combinations on the card.
 combo_condition_map = {
-    ("BUY", "FALLING"): "STRONG BULLISH TREND",
-    ("BUY", "MIXED"): "BULLISH BIAS — WAIT",
-    ("BUY", "RISING"): "REVERSAL RISK",
-    ("MIXED", "FALLING"): "SIDEWAYS MARKET",
-    ("MIXED", "MIXED"): "CHOPPY MARKET",
-    ("MIXED", "RISING"): "VOLATILE MARKET — REVERSAL RISK",
-    ("SELL", "FALLING"): "BEARISH MOVE PAUSING",
-    ("SELL", "MIXED"): "BEARISH BIAS — WAIT",
-    ("SELL", "RISING"): "STRONG BEARISH TREND",
+    ("BUY", "FALLING"): "BULLISH + VIX FALLING",
+    ("BUY", "MIXED"): "BULLISH + VIX MIXED",
+    ("BUY", "RISING"): "BULLISH + VIX RISING · CAUTION",
+    ("MIXED", "FALLING"): "RANGE WATCH",
+    ("MIXED", "MIXED"): "MIXED NIFTY / VIX",
+    ("MIXED", "RISING"): "VOLATILE WATCH · NO AUTO STRADDLE",
+    ("SELL", "FALLING"): "BEARISH + VIX FALLING · CAUTION",
+    ("SELL", "MIXED"): "BEARISH + VIX MIXED",
+    ("SELL", "RISING"): "BEARISH + VIX RISING",
 }
 combo_condition = ("MARKET NOT OPEN" if market_preopen else
                    "MARKET CLOSED" if market_closed else
@@ -305,7 +305,7 @@ st.markdown(
     f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
     '<div class="market-index-name">NIFTY + INDIA VIX · LIVE COMBINATION</div>'
     '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px" class="live-combo-grid">'
-    f'<div><div class="market-index-name">INDICES</div><div class="market-index-price" style="font-size:1.2rem">{combo_index_signal}</div></div>'
+    f'<div><div class="market-index-name">NIFTY</div><div class="market-index-price" style="font-size:1.2rem">{combo_index_signal}</div></div>'
     f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.2rem">{combo_vix_state}</div></div>'
     f'<div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div></div>'
     f'<div><div class="market-index-name">MARKET CONDITION</div><div class="market-index-state" style="font-size:.9rem">{combo_condition}</div></div>'
