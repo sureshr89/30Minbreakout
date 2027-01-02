@@ -12,6 +12,11 @@ from dhan_client import fetch_minutes
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future
 
 IST = ZoneInfo("Asia/Kolkata")
+
+# Configurable baseline liquidity gates for every option leg.
+MIN_OPTION_VOLUME = 500
+MIN_OPTION_OI = 1000
+MAX_OPTION_SPREAD_PCT = 2.0
 now_ist = datetime.now(IST)
 market_minutes_now = now_ist.hour * 60 + now_ist.minute
 
@@ -257,7 +262,7 @@ else:
     active_combo = (all_indices_signal, vix_direction)
 
 market_rows = [
-    ("BUY", "FALLING", "BUY", "Strong bullish trend – Buyers in control; reversal risk relatively lower.", "Naked CE, Bull Call Spread"),
+    ("BUY", "FALLING", "BUY", "Strong bullish trend – Buyers in control; reversal risk relatively lower.", "Buy Call (CE), Bull Call Debit Spread"),
     ("BUY", "MIXED", "MIXED", "Bullish but uncertain – Upward bias, but sideways movement or reversal is possible.", "Bull Call Spread, Call Debit Spread"),
     ("BUY", "RISING", "MIXED", "Bullish but highly volatile – Upward movement with increased reversal risk.", "Bull Call Spread, Call Ratio Spread"),
     ("MIXED", "FALLING", "MIXED", "Sideways / consolidating – Limited directional movement; breakout may occur later.", "Iron Condor, Short Strangle"),
@@ -265,7 +270,7 @@ market_rows = [
     ("MIXED", "RISING", "MIXED", "Sideways but highly volatile – Sharp moves or sudden breakout in either direction possible.", "No trade; defined-risk strategies only after confirmation"),
     ("SELL", "FALLING", "MIXED", "Bearish but weakening – Selling pressure exists, but a bounce or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
     ("SELL", "MIXED", "MIXED", "Bearish but uncertain – Downward bias, but sideways movement or reversal is possible.", "Bear Put Spread, Put Debit Spread"),
-    ("SELL", "RISING", "SELL", "Strong bearish trend – Sellers in control; volatility is expanding.", "Naked PE, Bear Put Spread"),
+    ("SELL", "RISING", "SELL", "Strong bearish trend – Sellers in control; volatility is expanding.", "Buy Put (PE), Bear Put Debit Spread"),
 ]
 market_lookup = {(idx, vix): (signal, condition, strategies)
                  for idx, vix, signal, condition, strategies in market_rows}
@@ -393,10 +398,13 @@ def liquid_option_leg(chain, side, spot, role="short", beyond_strike=None, oi_wa
     z = chain[required + ([delta_col] if delta_col in chain.columns else [])].copy()
     for c in required[1:] + ([delta_col] if delta_col in z.columns else []): z[c] = pd.to_numeric(z[c], errors="coerce")
     z = z.dropna(subset=required)
-    z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0) & (z[f"{side} Ask"] >= z[f"{side} Bid"]) & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)]
+    z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0) & (z[f"{side} Ask"] > 0)
+          & (z[f"{side} Ask"] >= z[f"{side} Bid"])
+          & (z[f"{side} Vol"] >= MIN_OPTION_VOLUME) & (z[f"{side} OI"] >= MIN_OPTION_OI)
+          & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)]
     z["mid"] = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
     z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / z["mid"].replace(0, pd.NA)
-    z = z[z["spread_pct"] <= 0.02]
+    z = z[z["spread_pct"] <= MAX_OPTION_SPREAD_PCT / 100]
     if side == "PE":
         z = z[z["Strike"] < float(spot)]
         if role == "short" and oi_wall is not None: z = z[z["Strike"] < float(oi_wall)]
@@ -430,7 +438,13 @@ def build_credit_strategy(legs):
     for side in ("CE", "PE"):
         short = next((x for x in legs if x["side"] == side and x["role"] == "short"), None)
         hedge = next((x for x in legs if x["side"] == side and x["role"] == "hedge"), None)
-        if short and hedge: widths.append(abs(short["strike"] - hedge["strike"]))
+        if short and hedge:
+            # Protective call wings must be higher; protective put wings lower.
+            if (side == "CE" and hedge["strike"] <= short["strike"]) or (
+                side == "PE" and hedge["strike"] >= short["strike"]
+            ):
+                return None
+            widths.append(abs(short["strike"] - hedge["strike"]))
     if credit <= 0 or not widths or credit >= max(widths): return None
     ce = next((x for x in legs if x["side"] == "CE" and x["role"] == "short"), None)
     pe = next((x for x in legs if x["side"] == "PE" and x["role"] == "short"), None)
@@ -444,7 +458,8 @@ if opt and (option_age_seconds is None or option_age_seconds > 90):
 if opt:
     sig = opt.get("signal", "WAIT")
     market_data = st.session_state.get("market_cards_data", {})
-    directional_labels = ["NIFTY"]
+    # Strategy direction must use the same strict five-index basket as Card 7.
+    directional_labels = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
     directional_rows = [market_data.get(name, {}) for name in directional_labels]
     indices_complete = all(row and not row.get("error") and
                            all(k in row for k in ("price", "today_open", "previous_close"))
@@ -455,15 +470,13 @@ if opt:
             price, day_open, prev_close = (float(row["price"]), float(row["today_open"]),
                                            float(row["previous_close"]))
             index_states.append("BUY" if price > day_open and price > prev_close else
-                                "SELL" if price < day_open and price < prev_close else "NEUTRAL")
+                                "SELL" if price < day_open and price < prev_close else "MIXED")
     five_index_signal = ("BUY" if indices_complete and all(x == "BUY" for x in index_states) else
                          "SELL" if indices_complete and all(x == "SELL" for x in index_states) else
-                         "NEUTRAL")
-    available_cards = [market_data.get(name, {}) for name in directional_labels
-                       if market_data.get(name) and not market_data[name].get("error")]
+                         "MIXED")
     all_bullish = five_index_signal == "BUY"
     all_bearish = five_index_signal == "SELL"
-    mixed_indices = five_index_signal == "NEUTRAL"
+    mixed_indices = five_index_signal == "MIXED"
     vix_rising = bool(vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close)
     vix_falling = bool(vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close)
     vix_direction = "RISING" if vix_rising else "FALLING" if vix_falling else "MIXED"
@@ -471,11 +484,12 @@ if opt:
     # separate futures trade recommendation. Use only completed 5-minute bars.
     future_confirm_signal = "UNAVAILABLE"
     future_confirm_reason = "NIFTY futures confirmation has not been fetched."
+    futures_oi_pattern = "UNAVAILABLE"
     future_confirm_price = future_confirm_ema = future_confirm_vwap = future_volume_ratio = None
     future_contract = None
     try:
         future_contract = resolve_near_future("NIFTY", "NSE", "FUTIDX")
-        future_candles = fetch_minutes(connect(), future_contract, lookback_days=3)
+        future_candles = fetch_minutes(connect(), future_contract, lookback_days=3, include_oi=True)
         f = future_candles.sort_index().copy()
         if f.index.tz is None:
             f.index = f.index.tz_localize(IST)
@@ -486,6 +500,11 @@ if opt:
                         label="left", closed="left").agg(
             {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna()
         fb = fb[(fb.index + pd.Timedelta(minutes=5)) <= pd.Timestamp.now(tz=IST)]
+        if "open_interest" in f:
+            oi_5m = pd.to_numeric(f["open_interest"], errors="coerce").resample(
+                "5min", origin="start_day", offset="15min", label="left", closed="left"
+            ).last()
+            fb["open_interest"] = oi_5m.reindex(fb.index)
         if len(fb) >= 11:
             fc = fb["close"]
             fe = fc.ewm(span=9, adjust=False).mean()
@@ -496,21 +515,40 @@ if opt:
             future_confirm_vwap = float(fv.iloc[-1])
             baseline_volume = float(fb["volume"].iloc[-11:-1].mean())
             future_volume_ratio = float(fl["volume"]) / baseline_volume if baseline_volume > 0 else 0.0
+            futures_oi_change = None
+            futures_oi_pattern = "UNAVAILABLE"
+            if "open_interest" in fb and fb["open_interest"].notna().sum() >= 3:
+                oi_now = float(fb["open_interest"].iloc[-1])
+                oi_prev = float(fb["open_interest"].iloc[-3])
+                futures_oi_change = oi_now - oi_prev
+                price_change = float(fb["close"].iloc[-1] - fb["close"].iloc[-3])
+                if futures_oi_change > 0 and price_change > 0:
+                    futures_oi_pattern = "LONG BUILDUP"
+                elif futures_oi_change > 0 and price_change < 0:
+                    futures_oi_pattern = "SHORT BUILDUP"
+                elif futures_oi_change < 0 and price_change > 0:
+                    futures_oi_pattern = "SHORT COVERING"
+                elif futures_oi_change < 0 and price_change < 0:
+                    futures_oi_pattern = "LONG UNWINDING"
+                else:
+                    futures_oi_pattern = "FLAT / MIXED"
             future_buy = (future_confirm_price > float(fl["open"])
                           and future_confirm_price > future_confirm_ema
                           and future_confirm_price > future_confirm_vwap
                           and future_confirm_price > float(fb["close"].iloc[-2])
-                          and future_volume_ratio >= 1.5)
+                          and future_volume_ratio >= 1.5
+                          and futures_oi_pattern == "LONG BUILDUP")
             future_sell = (future_confirm_price < float(fl["open"])
                            and future_confirm_price < future_confirm_ema
                            and future_confirm_price < future_confirm_vwap
                            and future_confirm_price < float(fb["close"].iloc[-2])
-                           and future_volume_ratio >= 1.5)
+                           and future_volume_ratio >= 1.5
+                           and futures_oi_pattern == "SHORT BUILDUP")
             future_confirm_signal = "BUY" if future_buy else "SELL" if future_sell else "MIXED"
             future_confirm_reason = (
                 f"Completed 5m future candle; close {future_confirm_price:.2f}, "
                 f"EMA9 {future_confirm_ema:.2f}, VWAP {future_confirm_vwap:.2f}, "
-                f"volume {future_volume_ratio:.2f}x previous 10 bars."
+                f"volume {future_volume_ratio:.2f}x previous 10 bars, OI pattern {futures_oi_pattern}."
             )
         else:
             future_confirm_reason = f"Waiting for 11 completed NIFTY futures 5m candles; available {len(fb)}."
@@ -520,10 +558,25 @@ if opt:
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
     # NIFTY spot and futures determine direction; India VIX selects the
     # preferred strategy family without overriding price-action confirmation.
-    bullish = (five_index_signal == "BUY" and vix_filter_available
-               and future_confirm_signal == "BUY" and sig.startswith("BUY CE") and entry_window_open)
-    bearish = (five_index_signal == "SELL" and vix_filter_available
-               and future_confirm_signal == "SELL" and sig.startswith("BUY PE") and entry_window_open)
+    spot_trend = opt.get("trend", "SIDEWAYS / INSUFFICIENT DATA")
+    spot_vwap = opt.get("vwap")
+    spot_price = opt.get("spot")
+    spot_ema_ok_bull = spot_trend == "BULLISH" and spot_price is not None and spot_vwap is not None and spot_price > spot_vwap
+    spot_ema_ok_bear = spot_trend == "BEARISH" and spot_price is not None and spot_vwap is not None and spot_price < spot_vwap
+    market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
+    market_cards_fresh = market_cards_age <= 200
+    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
+    # Enforce the nine-combination matrix: only BUY+FALLING VIX and
+    # SELL+RISING VIX can produce directional strategies. Mixed combinations
+    # remain non-directional regardless of futures/spot confirmation.
+    bullish = (market_cards_fresh and option_data_fresh
+               and five_index_signal == "BUY" and vix_falling
+               and future_confirm_signal == "BUY" and spot_ema_ok_bull
+               and sig.startswith("BUY CE") and entry_window_open)
+    bearish = (market_cards_fresh and option_data_fresh
+               and five_index_signal == "SELL" and vix_rising
+               and future_confirm_signal == "SELL" and spot_ema_ok_bear
+               and sig.startswith("BUY PE") and entry_window_open)
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
     neutral_range = (
@@ -532,12 +585,9 @@ if opt:
     )
     # Range-bound strategies require mixed NIFTY conditions, falling VIX,
     # NIFTY WAIT, mixed futures and spot bounded by OI support/resistance.
-    market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
-    market_cards_fresh = market_cards_age <= 90
-    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
     neutral = bool(
         entry_window_open and market_cards_fresh and option_data_fresh
-        and indices_complete and five_index_signal == "NEUTRAL"
+        and indices_complete and five_index_signal == "MIXED"
         and vix_direction == "FALLING" and future_confirm_signal == "MIXED"
         and sig == "WAIT" and neutral_range
         and pcr_now is not None and support_now is not None and resistance_now is not None
@@ -547,7 +597,7 @@ if opt:
     # IV history/percentile and realised-vs-implied move data are not integrated.
     volatile = bool(
         entry_window_open and market_cards_fresh and option_data_fresh
-        and indices_complete and five_index_signal == "NEUTRAL"
+        and indices_complete and five_index_signal == "MIXED"
         and vix_direction == "RISING" and sig == "WAIT"
     )
     buy_ce_mode = bullish and vix_direction == "FALLING"
@@ -560,7 +610,7 @@ if opt:
                     "BEAR PUT DEBIT SPREAD — NIFTY SELL + VIX " + vix_direction if bear_put_mode else
                     "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
                     "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
-                    "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
+                    "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "MIXED" and vix_direction == "RISING" else
                     "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
                     "WAIT — NIFTY PRICE ACTION NOT CONFIRMED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
@@ -611,7 +661,7 @@ if opt:
             z = z.dropna(subset=cols)
             z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
                   & (z[f"{side} Ask"] >= z[f"{side} Bid"])
-                  & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
+                  & (z[f"{side} Vol"] >= MIN_OPTION_VOLUME) & (z[f"{side} OI"] >= MIN_OPTION_OI)
                   & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)
                   & (z[f"{side} Delta"].abs().between(min_delta, max_delta))]
             if side == "CE":
@@ -624,7 +674,7 @@ if opt:
             if z.empty:
                 return None
             z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / ((z[f"{side} Ask"] + z[f"{side} Bid"]) / 2)
-            z = z[z["spread_pct"] <= 0.02]
+            z = z[z["spread_pct"] <= MAX_OPTION_SPREAD_PCT / 100]
             if z.empty:
                 return None
             z["_delta_distance"] = (z[f"{side} Delta"].abs() - target_delta).abs()
@@ -677,10 +727,14 @@ if opt:
                 name = "Call Ratio Backspread (1:2)"
                 reason = "Sell 1 nearer-OTM call and buy 2 farther-OTM calls. Upside profit is theoretically unlimited; downside risk is limited to the premium debit and the spread valley."
             else:
-                max_profit = max(0.0, 2 * long["strike"] - short["strike"] - net_debit)
-                max_loss = width + net_debit
+                # Expiry loss can be worst either at the long-put strike
+                # (the spread valley) or at zero underlying price.
+                zero_price_loss = short["strike"] - 2 * long["strike"] + net_debit
+                max_loss = max(width + net_debit, zero_price_loss, net_debit)
+                low_breakeven = 2 * long["strike"] - short["strike"] - net_debit
+                max_profit = max(0.0, low_breakeven)
                 metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":max_profit,
-                           "breakeven":2 * long["strike"] - short["strike"] - net_debit,
+                           "breakeven":low_breakeven if low_breakeven > 0 else None,
                            "upper_be":short["strike"] + net_debit}
                 name = "Put Ratio Backspread (1:2)"
                 reason = "Sell 1 nearer-OTM put and buy 2 farther-OTM puts. Maximum downside payoff is capped by the underlying reaching zero; verify the calculated worst-case loss."
@@ -767,8 +821,8 @@ if opt:
                 z = z.dropna(subset=cols)
                 z = z[(z[f"{side} LTP"] > 0) & (z[f"{side} Bid"] > 0)
                       & (z[f"{side} Ask"] >= z[f"{side} Bid"])
-                      & (z[f"{side} Vol"] > 0) & (z[f"{side} OI"] > 0)
-                      & (z[f"{side} Bid Qty"] > 0)
+                      & (z[f"{side} Vol"] >= MIN_OPTION_VOLUME) & (z[f"{side} OI"] >= MIN_OPTION_OI)
+                      & (z[f"{side} Bid Qty"] > 0) & (z[f"{side} Ask Qty"] > 0)
                       & (z[f"{side} Delta"].abs().between(0.35, 0.65))]
                 mid = (z[f"{side} Ask"] + z[f"{side} Bid"]) / 2
                 z["spread_pct"] = (z[f"{side} Ask"] - z[f"{side} Bid"]) / mid.replace(0, pd.NA)
@@ -801,7 +855,9 @@ if opt:
         # regime. Rank candidates instead of forcing one matrix-mapped strategy.
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
-        st.caption(f"NIFTY signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
+        futures_oi_display = futures_oi_pattern if "futures_oi_pattern" in locals() else "UNAVAILABLE"
+        st.caption(f"NIFTY signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · Futures OI: {futures_oi_display} · Spot trend/VWAP: {spot_trend} · NIFTY spot option-chain signal: {sig}. Directional entries require five-index/VIX agreement, spot EMA/VWAP, futures EMA/VWAP, volume expansion and futures OI buildup.")
+        st.caption(f"Liquidity gates per leg: bid and ask available, both-side depth > 0, volume ≥ {MIN_OPTION_VOLUME:,}, OI ≥ {MIN_OPTION_OI:,}, bid–ask spread ≤ {MAX_OPTION_SPREAD_PCT:.1f}%. Every leg must pass; otherwise the strategy is rejected.")
         st.caption("Coverage note: covered calls are held back until the app can confirm owned NIFTY-equivalent holdings and quantity. Unhedged short straddles/strangles are deliberately excluded because their loss and margin exposure are not bounded by the current risk model.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
@@ -828,7 +884,7 @@ if opt:
                         rows.append({"Action": action, "Qty ratio": leg.get("quantity", 1), "Option": leg["side"], "Strike": leg["strike"],
                                      "Indicative quote ₹": quote, "Bid ₹": leg["bid"], "Ask ₹": leg["ask"],
                                      "Spread %": round(leg["spread_pct"], 2),
-                                     "Executable-side depth": depth, "Volume": leg["volume"],
+                                     "Executable-side depth": depth, "Volume": leg["volume"], "Liquidity": "PASS",
                                      "OI": leg["oi"], "Delta": round(leg["delta"], 3) if leg["delta"] is not None else None})
                     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
                     m = item["metrics"]
@@ -838,7 +894,8 @@ if opt:
                         if m.get("lower_be") is not None: st.write(f"Lower expiry breakeven: **{m['lower_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. These are planning thresholds, not guaranteed stop fills.")
                     elif item["kind"] in ("debit", "backspread"):
-                        st.write(f"Net debit: **{m['net_debit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{m['breakeven']:.2f}**")
+                        breakeven_text = f"{m['breakeven']:.2f}" if m.get("breakeven") is not None else "No lower breakeven above zero"
+                        st.write(f"Net debit: **{m['net_debit']:.2f} points** · Maximum profit: **{m['max_profit']:.2f} points** · Maximum loss: **{m['max_loss']:.2f} points** · Expiry breakeven: **{breakeven_text}**")
                         if item["kind"] == "backspread" and m.get("upper_be") is not None:
                             st.write(f"Second expiry breakeven: **{m['upper_be']:.2f}**")
                         st.caption("Indicative exit plan: consider taking profit near 50% of max profit; review/exit if loss approaches 50% of max loss. Premium quotes can move quickly.")
