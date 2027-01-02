@@ -9,6 +9,7 @@ INDEX_CARDS = [
     ("SENSEX", "SENSEX", "BSE"),
     ("FIN NIFTY", "FINNIFTY", "NSE"),
     ("MIDCAP NIFTY", "MIDCPNIFTY", "NSE"),
+    ("INDIA VIX", "INDIA VIX", "NSE"),
 ]
 
 def resolve_index_rows():
@@ -27,6 +28,11 @@ def resolve_index_rows():
     for label, symbol, exchange in INDEX_CARDS:
         matches = indices[(indices["SEM_EXM_EXCH_ID"] == exchange) &
                           (indices["SEM_TRADING_SYMBOL"] == symbol)]
+        if label == "INDIA VIX" and matches.empty:
+            # Dhan's master has used both INDIA VIX and INDIAVIX naming styles.
+            symbol_values = indices["SEM_TRADING_SYMBOL"].astype(str).str.upper().str.replace(" ", "", regex=False)
+            matches = indices[(indices["SEM_EXM_EXCH_ID"] == exchange) &
+                              (symbol_values == "INDIAVIX")]
         if len(matches) != 1:
             resolved[label] = None
             continue
