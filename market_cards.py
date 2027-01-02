@@ -70,13 +70,16 @@ def get_index_card_data(dhan):
         try:
             candles = fetch_minutes(dhan, row, lookback_days=7)
             candles = candles.sort_index()
-            current_day = candles[candles.index.date == today]
-            previous_days = candles[candles.index.date < today]
+            # Use only completed one-minute candles; never classify from the
+            # currently forming candle. Dhan timestamps identify candle start.
+            completed = candles[(candles.index + pd.Timedelta(minutes=1)) <= pd.Timestamp.now(tz="Asia/Kolkata")]
+            current_day = completed[completed.index.date == today]
+            previous_days = completed[completed.index.date < today]
             if current_day.empty or previous_days.empty:
-                raise RuntimeError("Today's open or previous trading day's close is unavailable")
+                raise RuntimeError("A completed current-session candle or previous trading close is unavailable")
             day_open = float(current_day["open"].iloc[0])
             previous_close = float(previous_days.groupby(previous_days.index.date).tail(1)["close"].iloc[-1])
-            current_price = float(candles["close"].iloc[-1])
+            current_price = float(current_day["close"].iloc[-1])
             green = current_price > day_open and current_price > previous_close
             output[label] = {
                 "price": current_price,
