@@ -24,3 +24,13 @@ Streamlit dashboard focused on NIFTY spot, near-month futures and the weekly opt
 3. Install dependencies with `pip install -r requirements.txt`.
 4. Configure Dhan secrets in `.streamlit/secrets.toml` (never commit it).
 5. Run `streamlit run app.py`.
+
+
+## Time-aware NIFTY options strategy gating
+- The dashboard reruns market-card retrieval on its 60-second refresh cycle; the manual Refresh button forces a new market-card, option-chain and stock-scan pass.
+- During the regular session, option-chain analysis is eligible for automatic refresh every 60 seconds (subject to the existing 09:30 preliminary / 10:00 main analysis schedule and provider availability).
+- Strategy eligibility is time-gated to 09:30–14:00 IST. After 14:00 the app displays no-new-entry status; after market close/pre-open, live signals are suppressed.
+- Bullish and bearish recommendations still require aligned five-index direction, VIX confirmation, NIFTY futures completed-5m confirmation and the strict NIFTY option-chain signal.
+- Range strategies are now gated by fresh data, mixed five-index conditions, falling VIX, mixed futures, a NIFTY WAIT signal and spot strictly between option-chain OI support/resistance. Iron Condor and Iron Butterfly candidates are generated only in that regime.
+- Rising VIX with mixed indices is labelled volatile/event watch, not an automatic long-straddle/strangle recommendation. An event calendar, IV history/percentile and realised-versus-implied movement model are not currently available, so the app fails closed rather than treating a VIX uptick as sufficient evidence.
+- Strategy prices and payoff figures remain indicative per underlying unit before costs and lot multiplier. No broker orders are placed.
