@@ -43,6 +43,14 @@ market_preopen = now_ist.weekday() < 5 and not market_exchange_holiday and marke
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
 st.markdown("""
 <style>
+/* Consistent typography across Streamlit pages, widgets, tables and cards. */
+.stApp, .stApp *,
+.stApp [data-testid="stDataFrame"] *,
+.stApp [data-testid="stTable"] *,
+.stApp [data-baseweb] *,
+.stApp input, .stApp textarea, .stApp button, .stApp select {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+}
 :root {
   color-scheme: dark;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
