@@ -280,14 +280,16 @@ if st.session_state.get("run_manual_oi_analysis"):
                 st.write("ATM straddle change: baseline unavailable.")
             for warning in diag["warnings"]:
                 st.caption("⚠️ " + warning)
-            st.subheader("Next-best alternatives")
-            if len(result["ranked"]) > 1:
+            st.subheader("All qualifying strategy candidates")
+            st.caption(f"{len(result['ranked'])} candidate(s) passed the live quote and liquidity checks. Candidates are ranked by modelled POP and reward/risk; this is not a trade instruction.")
+            if result["ranked"]:
                 st.dataframe([{
                     "Strategy": item["name"], "Estimated POP %": round(item["pop_pct"], 1),
                     "Maximum profit": ("Unlimited*" if item["max_profit"] is None else round(item["max_profit"], 2)),
                     "Maximum loss": round(item["max_loss"], 2),
-                    "Breakeven": " / ".join(f"{value:.2f}" for value in item["breakevens"])
-                } for item in result["ranked"][1:4]], use_container_width=True, hide_index=True)
+                    "Breakeven": " / ".join(f"{value:.2f}" for value in item["breakevens"]),
+                    "Legs": item["legs_text"]
+                } for item in result["ranked"]], use_container_width=True, hide_index=True)
             st.subheader("Full strike-wise option chain")
             st.dataframe(enriched_df, use_container_width=True, hide_index=True)
             st.caption("POP is a model-derived expiry estimate using ATM IV and a lognormal terminal-price assumption; it is not a backtest or guarantee. Figures are per underlying unit before lot size, taxes and fees.")
