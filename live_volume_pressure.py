@@ -1,16 +1,49 @@
 """Live 3-minute NIFTY futures pressure estimate from Dhan WebSocket Full packets.
 
-Dhan provides LTP, LTQ and cumulative traded volume, but no exchange aggressor-side
-flag. New cumulative-volume increments are therefore classified with a tick-rule
-proxy and explicitly remain estimates.
+Dhan does not provide an exchange-confirmed aggressor-side flag. This module
+classifies a single observed trade with the quote test when the cumulative
+volume increment matches LTQ; otherwise that increment is kept unclassified.
+The tick rule is used only when a matching trade quantity exists but usable
+best-bid/best-ask prices do not.
 """
 from collections import deque
 from datetime import datetime, timedelta
 from threading import Lock, Thread
 from zoneinfo import ZoneInfo
-import time
 
 IST = ZoneInfo("Asia/Kolkata")
+
+
+def _positive_float(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _classify_trade(ltp, depth, previous_ltp, previous_direction):
+    """Return (direction, method): +1 buy, -1 sell, 0 unknown."""
+    if isinstance(depth, list) and depth:
+        best = depth[0]
+        if isinstance(best, dict):
+            bid = _positive_float(best.get("bid_price"))
+            ask = _positive_float(best.get("ask_price"))
+            if bid is not None and ask is not None and bid <= ask:
+                if ltp >= ask:
+                    return 1, "bid_ask"
+                if ltp <= bid:
+                    return -1, "bid_ask"
+
+    # Quote test inconclusive/unavailable: use the tick rule.
+    if previous_ltp is not None:
+        if ltp > previous_ltp:
+            return 1, "tick_rule"
+        if ltp < previous_ltp:
+            return -1, "tick_rule"
+        if previous_direction:
+            return previous_direction, "tick_rule_carry"
+    return 0, "unclassified"
 
 
 class LivePressureFeed:
@@ -40,7 +73,8 @@ class LivePressureFeed:
         try:
             ltp = float(message["LTP"])
             cumulative = int(message["volume"])
-            if ltp <= 0 or cumulative < 0:
+            ltq = int(message.get("LTQ", 0) or 0)
+            if ltp <= 0 or cumulative < 0 or ltq < 0:
                 return
         except (KeyError, TypeError, ValueError):
             return
@@ -54,23 +88,35 @@ class LivePressureFeed:
                 self.direction = 0
                 self.session_date = now.date()
 
+            previous_ltp = self.last_ltp
+            previous_direction = self.direction
             if self.last_cumulative_volume is None or cumulative < self.last_cumulative_volume:
                 # Initial snapshot/session reset: do not attribute pre-subscription volume.
                 increment = 0
                 self.direction = 0
             else:
                 increment = cumulative - self.last_cumulative_volume
-                if ltp > (self.last_ltp or ltp):
-                    self.direction = 1
-                elif ltp < (self.last_ltp or ltp):
-                    self.direction = -1
 
             if increment > 0:
+                # Only classify when the volume change represents exactly the
+                # packet's last-traded quantity. A larger jump may contain
+                # multiple trades at different prices, so don't assign it LTQ's
+                # price or the current depth snapshot.
+                if ltq > 0 and ltq == increment:
+                    direction, method = _classify_trade(
+                        ltp, message.get("depth"), previous_ltp, previous_direction
+                    )
+                else:
+                    direction, method = 0, "volume_ltq_mismatch"
+
                 self.events.append({
                     "time": now,
                     "volume": increment,
-                    "direction": self.direction,
+                    "direction": direction,
+                    "method": method,
                 })
+                self.direction = direction
+
             self.last_ltp = ltp
             self.last_cumulative_volume = cumulative
             self.last_update = now
