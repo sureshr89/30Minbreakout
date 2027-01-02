@@ -654,6 +654,24 @@ if opt:
         sell_legs = candidate if all(candidate) else []
     strategy_metrics = build_credit_strategy(sell_legs) if sell_legs else None
     st.info("NIFTY FUTURES ENTRY FILTER: " + future_confirm_signal + " · " + future_confirm_reason)
+    pcr_label = ("Bullish context (>1.10)" if opt.get("pcr") is not None and opt["pcr"] > 1.10
+                 else "Bearish context (<0.70)" if opt.get("pcr") is not None and opt["pcr"] < 0.70
+                 else "Neutral / mixed (0.70–1.10)" if opt.get("pcr") is not None
+                 else "Unavailable")
+    st.caption(
+        f"OPTION CHAIN · PCR {opt.get('pcr'):.2f} ({pcr_label}) · "
+        f"ATM IV {opt.get('atm_iv') if opt.get('atm_iv') is not None else '—'} "
+        f"({opt.get('atm_iv_direction', 'UNAVAILABLE')}) · "
+        f"ATM straddle {opt.get('atm_straddle') if opt.get('atm_straddle') is not None else '—'} "
+        f"({opt.get('atm_straddle_direction', 'UNAVAILABLE')})"
+        if opt.get("pcr") is not None else
+        "OPTION CHAIN · PCR unavailable · ATM IV/straddle context shown only when Dhan supplies valid quotes."
+    )
+    st.caption(
+        f"INTRADAY OPTION OI · CE change {opt.get('intraday_ce_oi_change') if opt.get('intraday_ce_oi_change') is not None else '—'} · "
+        f"PE change {opt.get('intraday_pe_oi_change') if opt.get('intraday_pe_oi_change') is not None else '—'} · "
+        f"{opt.get('option_snapshot_read', 'Snapshot comparison unavailable')}"
+    )
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
