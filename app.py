@@ -142,9 +142,14 @@ h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
 .market-index-meta { color: #9aabc2; font-size: .68rem; line-height: 1.5; margin-top: 7px; }
 .prayer { margin-top: 1rem; padding: .9rem .8rem 1.4rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); min-width: 0; overflow: hidden; }
 .prayer-line { max-width: 100%; padding: 0 .5rem; box-sizing: border-box; overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 900px) {
+  .block-container { padding: 1.65rem .85rem 3rem !important; }
+  .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .7rem !important; }
+  .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
 @media (max-width: 700px) {
-  .block-container { padding: 2.6rem .65rem 2.5rem !important; }
-  .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .4rem !important; }
+  .block-container { padding: 1.5rem .65rem 3rem !important; }
+  .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .65rem !important; }
   .stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .1rem !important; }
   h1 { font-size: 1.65rem !important; line-height: 1.22 !important; margin-bottom: .3rem !important; }
   h2 { font-size: 1.35rem !important; }
@@ -159,7 +164,6 @@ h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
     white-space: normal !important;
     overflow-wrap: anywhere;
   }
-  .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .live-combo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .market-index-card { padding: 11px 10px; min-height: 88px; border-radius: 10px; }
   .market-index-name { font-size: .67rem; }
