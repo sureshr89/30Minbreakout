@@ -226,63 +226,9 @@ st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', u
 
 
 # Standalone Dhan-only 3-minute buyer/seller pressure estimate.
-# This is a candle-direction proxy, NOT exchange aggressor-side trade classification.
-def calculate_three_minute_pressure(candles, now=None):
-    required = {"open", "high", "low", "close", "volume"}
-    if candles is None or candles.empty or not required.issubset(candles.columns):
-        raise RuntimeError("Dhan did not return the required NIFTY futures candle fields.")
-    bars = candles.copy().sort_index()
-    if bars.index.tz is None:
-        bars.index = bars.index.tz_localize(IST)
-    else:
-        bars.index = bars.index.tz_convert(IST)
-    current = pd.Timestamp(now or datetime.now(IST))
-    if current.tzinfo is None:
-        current = current.tz_localize(IST)
-    else:
-        current = current.tz_convert(IST)
-    # Only use fully completed one-minute candles, avoiding partial-candle allocation.
-    bars = bars[(bars.index + pd.Timedelta(minutes=1)) <= current]
-    bars = bars.between_time("09:15", "15:30")
-    if bars.empty:
-        raise RuntimeError("Waiting for completed one-minute NIFTY futures candles.")
-    # Align 3-minute buckets to the NSE 09:15 session open.
-    grouped = bars.resample("3min", origin="start_day", offset="15min",
-                            label="left", closed="left").agg(
-        {"open":"first", "high":"max", "low":"min", "close":"last", "volume":"sum"}
-    ).dropna(subset=["open", "close", "volume"])
-    if grouped.empty:
-        raise RuntimeError("No completed 3-minute candle is available yet.")
-    latest_start = grouped.index[-1]
-    latest_end = latest_start + pd.Timedelta(minutes=3)
-    if latest_end > current:
-        grouped = grouped.iloc[:-1]
-    if grouped.empty:
-        raise RuntimeError("Waiting for the latest 3-minute candle to complete.")
-    candle = grouped.iloc[-1]
-    start = grouped.index[-1]
-    one_minute = bars[(bars.index >= start) & (bars.index < start + pd.Timedelta(minutes=3))]
-    if one_minute.empty:
-        raise RuntimeError("One-minute components for the completed 3-minute candle are unavailable.")
-    # Up candles contribute estimated buy pressure; down candles estimated sell
-    # pressure; doji volume remains neutral rather than being forced to either side.
-    buy_volume = float(one_minute.loc[one_minute["close"] > one_minute["open"], "volume"].sum())
-    sell_volume = float(one_minute.loc[one_minute["close"] < one_minute["open"], "volume"].sum())
-    neutral_volume = float(one_minute.loc[one_minute["close"] == one_minute["open"], "volume"].sum())
-    classified = buy_volume + sell_volume
-    total = buy_volume + sell_volume + neutral_volume
-    delta = buy_volume - sell_volume
-    return {
-        "start": start, "end": start + pd.Timedelta(minutes=3),
-        "open": float(candle["open"]), "close": float(candle["close"]),
-        "total_volume": total, "buy_volume": buy_volume, "sell_volume": sell_volume,
-        "neutral_volume": neutral_volume, "delta": delta,
-        "buy_pct": (buy_volume / classified * 100.0) if classified else None,
-        "sell_pct": (sell_volume / classified * 100.0) if classified else None,
-    }
+# This uses a tick-rule proxy on 1-minute closes, not exchange aggressor-side trade data.
+from volume_pressure import calculate_three_minute_pressure
 
-
-# Independent refresh/cache: this display-only estimate is never passed to strategy code.
 st.markdown("### 3-MINUTE BUYER / SELLER PRESSURE · NIFTY FUTURES")
 pressure_refresh_due = (
     manual_refresh
@@ -314,8 +260,8 @@ if pressure:
                     text=f'Buyer pressure {pressure["buy_pct"]:.1f}% · Seller pressure {pressure["sell_pct"]:.1f}%')
     st.caption(
         f'Completed candle: {pressure["start"].strftime("%H:%M")}–{pressure["end"].strftime("%H:%M")} IST · '
-        f'Total volume {pressure["total_volume"]:,.0f} · Neutral/doji volume {pressure["neutral_volume"]:,.0f}. '
-        "Estimated from 1-minute candle direction; not actual aggressor-side volume."
+        f'Total volume {pressure["total_volume"]:,.0f} · Unclassified volume {pressure["neutral_volume"]:,.0f}. '
+        "Estimated with a tick rule applied to 1-minute closes; not actual aggressor-side volume."
     )
 else:
     st.info(f'Buyer/seller pressure unavailable: {st.session_state.get("three_minute_pressure_error", "Waiting for data")}')
