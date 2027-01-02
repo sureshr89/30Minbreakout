@@ -180,7 +180,9 @@ elif all(v == "SELL" for v in combo_states.values()) and combo_vix_state == "RIS
 else:
     combo_direction, combo_css = "MIXED", "mixed"
 combo_details = " · ".join(f"{name}: {combo_states[name]}" for name in combo_labels) + f" · INDIA VIX: {combo_vix_state}"
-combo_index_signal = ("BUY" if combo_complete and all(v == "BUY" for v in combo_states.values()) else
+combo_index_signal = ("NOT OPEN" if market_preopen else
+                      "CLOSED" if market_weekend else
+                      "BUY" if combo_complete and all(v == "BUY" for v in combo_states.values()) else
                       "SELL" if combo_complete and all(v == "SELL" for v in combo_states.values()) else "MIXED")
 if not combo_complete or combo_vix_state == "UNAVAILABLE":
     combo_condition = "DATA INCOMPLETE"
@@ -214,7 +216,8 @@ else:
     combo_condition = "MIXED / CHOPPY MARKET"
     combo_action = "WAIT — no clear directional edge."
     dashboard_action = "Continue monitoring; only rank a strategy if its own setup and risk checks pass."
-combo_direction = combo_index_signal if ((combo_index_signal == "BUY" and combo_vix_state == "FALLING") or (combo_index_signal == "SELL" and combo_vix_state == "RISING")) else "MIXED"
+combo_direction = ("UNAVAILABLE" if market_preopen or market_weekend else
+                  combo_index_signal if ((combo_index_signal == "BUY" and combo_vix_state == "FALLING") or (combo_index_signal == "SELL" and combo_vix_state == "RISING")) else "MIXED")
 combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction == "SELL" else "mixed"
 
 # Show exactly one of the nine live combinations on the card.
@@ -232,8 +235,6 @@ combo_condition_map = {
 combo_condition = ("MARKET NOT OPEN" if market_preopen else
                    "MARKET CLOSED" if market_weekend else
                    combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE"))
-if market_preopen or market_weekend:
-    combo_direction = "UNAVAILABLE"
 st.markdown(
     f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
     '<div class="market-index-name">ALL INDICES + INDIA VIX · LIVE COMBINATION</div>'
@@ -262,7 +263,7 @@ elif now_ist.weekday() < 5 and market_minutes >= 14 * 60:
     st.warning("NO NEW ENTRIES after 2:00 PM IST. Review and manage any existing positions.")
 analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 920
 analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
-if (analysis_due or manual_refresh) and (
+if (not market_preopen and not market_weekend) and (analysis_due or manual_refresh) and (
     manual_refresh
     or st.session_state.get("option_analysis_slot") != analysis_slot
     or time.time() - st.session_state.get("option_analysis_at", 0) >= 180
