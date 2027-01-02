@@ -1,0 +1,67 @@
+import unittest
+import pandas as pd
+
+from market_cards import calculate_manual_market_breadth
+from options_dashboard import analyse_manual_oi_strategy
+
+
+class ManualBreadthTests(unittest.TestCase):
+    def _data(self, price):
+        names = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+        return {name: {"price": price, "today_open": 100, "previous_close": 101} for name in names}
+
+    def test_all_buy(self):
+        result = calculate_manual_market_breadth(self._data(102))
+        self.assertEqual(result["overall"], "BUY")
+
+    def test_all_sell(self):
+        result = calculate_manual_market_breadth(self._data(98))
+        self.assertEqual(result["overall"], "SELL")
+
+    def test_mixed_and_missing(self):
+        data = self._data(102)
+        data["SENSEX"]["price"] = 99
+        self.assertEqual(calculate_manual_market_breadth(data)["overall"], "MIXED")
+        del data["SENSEX"]
+        self.assertEqual(calculate_manual_market_breadth(data)["overall"], "DATA INCOMPLETE")
+
+
+class ManualOIStrategyTests(unittest.TestCase):
+    def sample_chain(self):
+        rows = []
+        for strike in [22000, 22050, 22100, 22150, 22200, 22250, 22300, 22350, 22400]:
+            distance = abs(strike - 22200)
+            rows.append({
+                "Strike": strike,
+                "CE OI": 10000 + (strike - 22200) * 2, "CE Prev OI": 9000,
+                "CE Vol": 1000, "CE IV": 15, "CE LTP": max(20, 180 - distance / 4),
+                "CE Bid": max(19, 179 - distance / 4), "CE Ask": max(21, 181 - distance / 4),
+                "PE OI": 10000 + (22200 - strike) * 2, "PE Prev OI": 9000,
+                "PE Vol": 1000, "PE IV": 15, "PE LTP": max(20, 180 - distance / 4),
+                "PE Bid": max(19, 179 - distance / 4), "PE Ask": max(21, 181 - distance / 4),
+            })
+        return pd.DataFrame(rows)
+
+    def test_manual_directions_select_defined_risk_strategy_types(self):
+        chain = self.sample_chain()
+        expected = {
+            "BUY SIDE": "Bull Put Credit Spread",
+            "SELL SIDE": "Bear Call Credit Spread",
+            "NEUTRAL SIDE": "Iron Condor",
+        }
+        for direction, strategy in expected.items():
+            with self.subTest(direction=direction):
+                result = analyse_manual_oi_strategy(chain, 22200, direction, "2099-12-31")
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual(result["best"]["name"], strategy)
+
+    def test_missing_iv_does_not_invent_pop(self):
+        chain = self.sample_chain()
+        chain["CE IV"] = None
+        chain["PE IV"] = None
+        result = analyse_manual_oi_strategy(chain, 22200, "BUY SIDE", "2099-12-31")
+        self.assertEqual(result["status"], "unavailable")
+
+
+if __name__ == "__main__":
+    unittest.main()
