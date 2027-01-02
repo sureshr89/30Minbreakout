@@ -10,6 +10,7 @@ from dhan_client import connect
 from market_cards import get_index_card_data
 from dhan_client import fetch_minutes
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future, enrich_option_chain_snapshot
+from volume_pressure import calculate_three_minute_pressure
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -227,7 +228,6 @@ st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', u
 
 # Standalone Dhan-only 3-minute buyer/seller pressure estimate.
 # This uses a tick-rule proxy on 1-minute closes, not exchange aggressor-side trade data.
-from volume_pressure import calculate_three_minute_pressure
 
 st.markdown("### 3-MINUTE BUYER / SELLER PRESSURE · NIFTY FUTURES")
 pressure_refresh_due = (
