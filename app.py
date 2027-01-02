@@ -32,7 +32,7 @@ NSE_HOLIDAYS = {
 market_weekend = now_ist.weekday() >= 5
 market_holiday_name = NSE_HOLIDAYS.get(now_ist.date().isoformat())
 market_exchange_holiday = bool(market_holiday_name)
-market_closed = market_weekend or market_exchange_holiday
+market_closed = market_weekend or market_exchange_holiday or market_minutes_now >= (15 * 60 + 30)
 market_preopen = now_ist.weekday() < 5 and not market_exchange_holiday and market_minutes_now < (9 * 60 + 15)
 
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
@@ -90,7 +90,7 @@ h1 { font-size: 1.8rem !important; font-weight: 800 !important; color: #f5f8ff; 
 h2 { font-size: 1.45rem !important; }
 h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
 [data-testid="stHeadingWithActionElements"] { margin: 0 !important; padding: 0 !important; }
-.market-index-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.market-index-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .market-index-card { border: 1px solid #344760; border-radius: 12px; padding: 11px 12px; min-height: 112px; background: linear-gradient(145deg,#14243a,#101b2b); min-width: 0; }
 .market-index-card.green { border: 1.5px solid #20f078; background: linear-gradient(145deg,#123c30,#102a29); animation: marketGreenBlink 1.35s infinite; }
 .market-index-card.mixed { border: 1.5px solid #ffd43b; background: linear-gradient(145deg,#3a3216,#202719); box-shadow: 0 0 14px rgba(255,212,59,.25); }
@@ -178,7 +178,7 @@ if vix_filter_available:
 else:
     vix_css = ""
 
-for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", "INDIA VIX"]:
+for label in ["NIFTY", "INDIA VIX"]:
     item = card_data.get(label, {})
     if label == "INDIA VIX":
         if vix_filter_available:
@@ -220,7 +220,7 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
 # Combined market direction: all five indices plus the VIX filter.
-combo_labels = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+combo_labels = ["NIFTY"]
 combo_states = {}
 combo_complete = True
 for combo_name in combo_labels:
@@ -303,7 +303,7 @@ combo_condition = ("MARKET NOT OPEN" if market_preopen else
                    combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE"))
 st.markdown(
     f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
-    '<div class="market-index-name">ALL INDICES + INDIA VIX · LIVE COMBINATION</div>'
+    '<div class="market-index-name">NIFTY + INDIA VIX · LIVE COMBINATION</div>'
     '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px" class="live-combo-grid">'
     f'<div><div class="market-index-name">INDICES</div><div class="market-index-price" style="font-size:1.2rem">{combo_index_signal}</div></div>'
     f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.2rem">{combo_vix_state}</div></div>'
@@ -417,7 +417,7 @@ if opt and (option_age_seconds is None or option_age_seconds > 90):
 if opt:
     sig = opt.get("signal", "WAIT")
     market_data = st.session_state.get("market_cards_data", {})
-    directional_labels = ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150"]
+    directional_labels = ["NIFTY"]
     directional_rows = [market_data.get(name, {}) for name in directional_labels]
     indices_complete = all(row and not row.get("error") and
                            all(k in row for k in ("price", "today_open", "previous_close"))
@@ -493,9 +493,9 @@ if opt:
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
     # The five-index/VIX matrix selects the strategy family. NIFTY's own
     # completed-candle signal remains a required price-action confirmation.
-    bullish = (five_index_signal == "BUY" and vix_direction == "FALLING"
+    bullish = (five_index_signal == "BUY"
                and future_confirm_signal == "BUY" and sig.startswith("BUY CE") and entry_window_open)
-    bearish = (five_index_signal == "SELL" and vix_direction == "RISING"
+    bearish = (five_index_signal == "SELL"
                and future_confirm_signal == "SELL" and sig.startswith("BUY PE") and entry_window_open)
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
@@ -719,8 +719,7 @@ if opt:
                          "Defined-risk bearish debit spread; requires a liquid long put and a farther-OTM short put.", "debit")
             build_ratio_backspread("PE")
         elif neutral:
-            if neutral:
-                short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+            short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
                 short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
                 hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
                 hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
@@ -797,7 +796,7 @@ if opt:
         # regime. Rank candidates instead of forcing one matrix-mapped strategy.
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
-        st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
+        st.caption(f"NIFTY signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
         st.caption("Coverage note: covered calls are held back until the app can confirm owned NIFTY-equivalent holdings and quantity. Unhedged short straddles/strangles are deliberately excluded because their loss and margin exposure are not bounded by the current risk model.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
@@ -870,147 +869,7 @@ with st.expander("MASTER ANALYSIS · CE & PE OPTION CHAIN", expanded=False):
         st.info("Waiting for the scheduled NIFTY CE/PE analysis or valid Dhan data.")
 
 
-# NSE cash-equity 5-minute breakout scanner. The universe is a bounded
-# liquid large-cap list to keep Dhan request volume controlled.
-NSE_SCAN_SYMBOLS = [
-    "RELIANCE","HDFCBANK","ICICIBANK","INFY","TCS","ITC","LT","SBIN","BHARTIARTL",
-    "AXISBANK","KOTAKBANK","HINDUNILVR","BAJFINANCE","MARUTI","SUNPHARMA","TITAN",
-    "ULTRACEMCO","NTPC","TATAMOTORS","M&M","POWERGRID","TATASTEEL","ONGC","ADANIENT",
-    "JSWSTEEL","COALINDIA","WIPRO","HCLTECH","TECHM","GRASIM","BAJAJFINSV","NESTLEIND",
-    "INDUSINDBK","DRREDDY","CIPLA","EICHERMOT","APOLLOHOSP","DIVISLAB","HEROMOTOCO",
-    "BRITANNIA","BPCL","HINDALCO","SBILIFE","HDFCLIFE","ASIANPAINT","TRENT","BEL",
-    "ADANIPORTS","SHRIRAMFIN","TATACONSUM"
-]
-NSE_MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
-
-def resolve_nse_cash_stocks():
-    master = pd.read_csv(NSE_MASTER_URL, low_memory=False)
-    master.columns = master.columns.astype(str).str.strip()
-    required = {"SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_SEGMENT",
-                "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"}
-    if not required.issubset(master.columns):
-        raise RuntimeError("Dhan scrip master is missing NSE cash-equity fields.")
-    for col in ("SEM_EXM_EXCH_ID", "SEM_SEGMENT", "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"):
-        master[col] = master[col].fillna("").astype(str).str.upper().str.strip()
-    cash = master[(master["SEM_EXM_EXCH_ID"] == "NSE") &
-                  (master["SEM_SEGMENT"] == "E") &
-                  (master["SEM_INSTRUMENT_NAME"].isin(["EQUITY", ""]))].copy()
-    resolved = {}
-    for symbol in NSE_SCAN_SYMBOLS:
-        matches = cash[cash["SEM_TRADING_SYMBOL"] == symbol]
-        if len(matches) == 1:
-            item = matches.iloc[0]
-            resolved[symbol] = {"symbol":symbol, "security_id":str(item["SEM_SMST_SECURITY_ID"]),
-                "exchange_segment":"NSE_EQ", "instrument_type":"EQUITY", "kind":"STOCK", "lot_size":1}
-    return resolved
-
-def evaluate_nse_breakout(symbol, candles, direction):
-    z = candles.sort_index().copy()
-    if z.index.tz is None: z.index = z.index.tz_localize(IST)
-    else: z.index = z.index.tz_convert(IST)
-    z = z.between_time("09:15", "15:30")
-    bars = z.resample("5min", origin="start_day", offset="15min", label="left", closed="left").agg(
-        {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna()
-    now = pd.Timestamp.now(tz=IST)
-    bars = bars[(bars.index + pd.Timedelta(minutes=5)) <= now]
-    today = now.date()
-    today_bars = bars[bars.index.date == today]
-    prior_bars = bars[bars.index.date < today]
-    if len(today_bars) < 11 or prior_bars.empty: return None
-    last = today_bars.iloc[-1]
-    prev_close = float(prior_bars.groupby(prior_bars.index.date).tail(1)["close"].iloc[-1])
-    today_open = float(today_bars["open"].iloc[0])
-    closes = today_bars["close"]
-    ema9 = closes.ewm(span=9, adjust=False).mean()
-    typical = (today_bars["high"] + today_bars["low"] + closes) / 3
-    vol_cum = today_bars["volume"].cumsum()
-    vwap = (typical * today_bars["volume"]).cumsum() / vol_cum.replace(0, pd.NA)
-    ema_now, vwap_now = float(ema9.iloc[-1]), float(vwap.iloc[-1])
-    op, hi, lo, close = (float(last[k]) for k in ("open","high","low","close"))
-    # Only the breakout candle is assessed: it opens on one side of both
-    # indicator values, trades through both, and closes beyond both.
-    cross_up = op < ema_now and op < vwap_now and hi >= max(ema_now,vwap_now) and close > ema_now and close > vwap_now
-    cross_down = op > ema_now and op > vwap_now and lo <= min(ema_now,vwap_now) and close < ema_now and close < vwap_now
-    average_volume = float(today_bars["volume"].iloc[-11:-1].mean())
-    volume_ratio = float(last["volume"]) / average_volume if average_volume > 0 else 0
-    if volume_ratio < 1.5: return None
-    if direction == "BUY":
-        if not (cross_up and close > today_open and close > prev_close): return None
-        stop = lo
-    else:
-        if not (cross_down and close < prev_close): return None
-        stop = hi
-    risk = abs(close-stop)
-    if risk <= 0: return None
-    qty = int(1500 // risk)
-    if qty < 1: return None
-    target = close + 2*risk if direction == "BUY" else close - 2*risk
-    return {"Stock":symbol,"Signal":direction,"Entry ₹":round(close,2),
-        "Stop loss ₹":round(stop,2),"Target ₹ (1:2)":round(target,2),
-        "Risk/share ₹":round(risk,2),"Quantity":qty,"Planned risk ₹":round(qty*risk,2),
-        "Latest 5m volume":int(last["volume"]),"Previous 10 avg volume":round(average_volume,0),
-        "Volume multiple":round(volume_ratio,2),"EMA 9 ₹":round(ema_now,2),"VWAP ₹":round(vwap_now,2),
-        "Breakout high ₹":round(hi,2),"Breakout low ₹":round(lo,2)}
-
-def run_nse_stock_scan(dhan, direction):
-    if direction not in ("BUY","SELL"): return pd.DataFrame(), "All five indices must agree BUY or SELL."
-    master = pd.read_csv(NSE_MASTER_URL, low_memory=False)
-    master.columns = master.columns.astype(str).str.strip()
-    for col in ("SEM_EXM_EXCH_ID","SEM_SEGMENT","SEM_INSTRUMENT_NAME","SEM_TRADING_SYMBOL"):
-        master[col] = master[col].fillna("").astype(str).str.upper().str.strip()
-    cash = master[(master["SEM_EXM_EXCH_ID"]=="NSE") & (master["SEM_SEGMENT"]=="E") &
-                  (master["SEM_INSTRUMENT_NAME"].isin(["EQUITY",""])) ]
-    rows = {str(r["SEM_TRADING_SYMBOL"]):r for _,r in cash.iterrows()}
-    results, errors = [], []
-    for symbol in NSE_SCAN_SYMBOLS:
-        row = rows.get(symbol)
-        if row is None: continue
-        try:
-            instrument = {"symbol":symbol,"security_id":str(row["SEM_SMST_SECURITY_ID"]),
-                "exchange_segment":"NSE_EQ","instrument_type":"EQUITY","kind":"STOCK","lot_size":1}
-            candles = fetch_minutes(dhan, instrument, lookback_days=7)
-            result = evaluate_nse_breakout(symbol,candles,direction)
-            if result: results.append(result)
-        except Exception as exc:
-            errors.append(f"{symbol}: {type(exc).__name__}: {exc}")
-    frame = pd.DataFrame(results)
-    if not frame.empty: frame = frame.sort_values(["Volume multiple","Planned risk ₹"],ascending=[False,True])
-    return frame, f"Scanned {len(NSE_SCAN_SYMBOLS)} selected large-cap NSE shares; {len(errors)} data errors; {len(frame)} qualifying."
-
-# Scanner data is fetched at most once every five minutes; the one-minute
-# Streamlit rerun only redraws the cached result. Manual refresh forces a scan.
-if not market_preopen and not market_closed and market_minutes_now >= 570:
-    scan_direction = combo_index_signal if combo_complete else "MIXED"
-    scan_due = time.time() - st.session_state.get("stock_scan_at", 0) >= 300
-    if manual_refresh or "stock_scan_data" not in st.session_state or scan_due:
-        try:
-            scan_dhan = connect()
-            scan_frame, scan_note = run_nse_stock_scan(scan_dhan, scan_direction)
-            st.session_state.stock_scan_data = scan_frame
-            st.session_state.stock_scan_note = scan_note
-            st.session_state.stock_scan_direction = scan_direction
-            st.session_state.stock_scan_error = None
-        except Exception as exc:
-            st.session_state.stock_scan_data = pd.DataFrame()
-            st.session_state.stock_scan_error = f"{type(exc).__name__}: {exc}"
-        st.session_state.stock_scan_at = time.time()
-
-st.markdown("### NSE STOCK BREAKOUT · MASTER SIGNAL TABLE")
-st.caption("Selected 50 liquid large-cap NSE cash shares · Completed 5-minute candles · Same breakout candle must open below/above BOTH EMA 9 and VWAP, cross both, and close beyond both. Volume ≥ 1.5× previous 10 completed candles. Risk cap ₹1,500 per share position; target 1:2.")
-if market_preopen or market_closed:
-    st.info("Stock scanner is paused while the NSE cash market is closed.")
-elif combo_index_signal not in ("BUY","SELL") or not combo_complete:
-    st.warning("NO TRADE — all five indices are not aligned in one direction. Stock BUY/SELL scanning is blocked.")
-elif st.session_state.get("stock_scan_error"):
-    st.error("Stock scanner unavailable: " + st.session_state.stock_scan_error)
-else:
-    scan_df = st.session_state.get("stock_scan_data", pd.DataFrame())
-    st.caption(st.session_state.get("stock_scan_note","Waiting for the first five-minute scan.") + " · Refresh cadence: 5 minutes.")
-    if scan_df is not None and not scan_df.empty:
-        st.dataframe(scan_df,use_container_width=True,hide_index=True)
-    else:
-        st.info("NO QUALIFYING STOCK SIGNAL — none of the selected shares passed every breakout, volume, index-alignment and risk rule.")
-
+# NIFTY options dashboard: individual-stock scanning and equity data are intentionally excluded.
 
 mantras = [
     ("ॐ गं गणपतये नमः", "Om Gam Ganapataye Namah", "Lord Ganesha"),
