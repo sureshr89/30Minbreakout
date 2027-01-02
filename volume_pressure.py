@@ -30,7 +30,7 @@ def calculate_three_minute_pressure(candles, now=None):
     current = current.tz_localize(IST) if current.tzinfo is None else current.tz_convert(IST)
     # Dhan candle timestamps are treated as the start of each one-minute bar.
     bars = bars[(bars.index + pd.Timedelta(minutes=1)) <= current]
-    bars = bars.between_time("09:15", "15:29")
+    bars = bars.between_time("09:14", "15:29")
     if bars.empty:
         raise RuntimeError("Waiting for completed one-minute NIFTY futures candles.")
     latest = bars.index[-1]
