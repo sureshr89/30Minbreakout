@@ -34,12 +34,12 @@ class ManualOIStrategyTests(unittest.TestCase):
             rows.append({
                 "Strike": strike,
                 "CE OI": 10000 - abs(strike - 22300) * 2, "CE Prev OI": 9000,
-                "CE Vol": 1000, "CE IV": 15, "CE LTP": max(20, 180 - distance / 4),
-                "CE Bid": max(19, 179 - distance / 4), "CE Ask": max(21, 181 - distance / 4),
+                "CE Vol": 1000, "CE IV": 15, "CE LTP": 180 - (strike - 22200) * 0.2,
+                "CE Bid": 179 - (strike - 22200) * 0.2, "CE Ask": 181 - (strike - 22200) * 0.2,
                 "CE Bid Qty": 100, "CE Ask Qty": 100,
                 "PE OI": 10000 - abs(strike - 22100) * 2, "PE Prev OI": 9000,
-                "PE Vol": 1000, "PE IV": 15, "PE LTP": max(20, 180 - distance / 4),
-                "PE Bid": max(19, 179 - distance / 4), "PE Ask": max(21, 181 - distance / 4),
+                "PE Vol": 1000, "PE IV": 15, "PE LTP": 180 + (strike - 22200) * 0.2,
+                "PE Bid": 179 + (strike - 22200) * 0.2, "PE Ask": 181 + (strike - 22200) * 0.2,
                 "PE Bid Qty": 100, "PE Ask Qty": 100,
             })
         return pd.DataFrame(rows)
