@@ -768,29 +768,7 @@ if opt:
                              "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
                 build_long_call_butterfly()
 
-            # Long volatility: buy both sides where the market is mixed and a
-            # directional or range-selling setup has not been confirmed.
-            straddle_ce = find_long_leg("CE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
-            straddle_pe = find_long_leg("PE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
-            if neutral and straddle_ce and straddle_pe:
-                debit = straddle_ce["ask"] + straddle_pe["ask"]
-                metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
-                           "breakeven":straddle_ce["strike"]+debit,
-                           "upper_be":straddle_ce["strike"]+debit,
-                           "lower_be":straddle_pe["strike"]-debit}
-                add_strategy("Long Straddle", [straddle_ce, straddle_pe], metrics,
-                             "Buy near-ATM CE and PE for a large move either way; premium decay and implied-volatility crush are important risks.", "long")
-
-            strangle_ce = find_long_leg("CE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
-            strangle_pe = find_long_leg("PE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
-            if neutral and strangle_ce and strangle_pe:
-                debit = strangle_ce["ask"] + strangle_pe["ask"]
-                metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
-                           "breakeven":strangle_ce["strike"]+debit,
-                           "upper_be":strangle_ce["strike"]+debit,
-                           "lower_be":strangle_pe["strike"]-debit}
-                add_strategy("Long Strangle", [strangle_ce, strangle_pe], metrics,
-                             "Buy OTM CE and PE for a larger-than-implied move; lower cost than a straddle but needs a larger move.", "long")
+            # Long straddles/strangles are deliberately not auto-generated: no event/IV edge model is integrated.
 
         # Keep every fully validated candidate for the current confirmed market
         # regime. Rank candidates instead of forcing one matrix-mapped strategy.
