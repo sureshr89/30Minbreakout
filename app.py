@@ -272,19 +272,33 @@ market_lookup = {(idx, vix): (signal, condition, strategies)
 active_result = market_lookup.get(active_combo) if active_combo else None
 active_combo_number = next((i for i, row in enumerate(market_rows, start=1) if (row[0], row[1]) == active_combo), None)
 
-if market_preopen or market_closed:
-    card_signal = "UNAVAILABLE"
-    card_condition = "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED"
-    card_strategies = "No live suggestion outside market hours."
+if market_closed:
+    card_signal = "MARKET CLOSED"
+    card_condition = "The exchange session has ended."
+    card_strategies = "Live options guidance is paused until the next market session."
     card_css = "mixed"
+    active_combo_number = None
+elif market_preopen:
+    card_signal = "MARKET NOT OPEN"
+    card_condition = "Waiting for the regular market session to begin."
+    card_strategies = "Live options guidance will appear after market data becomes available."
+    card_css = "mixed"
+    active_combo_number = None
+elif not indices_complete or not vix_filter_available:
+    card_signal = "LIVE DATA UNAVAILABLE"
+    card_condition = "Live market session detected, but one or more index/VIX readings could not be retrieved."
+    card_strategies = "No options suggestion until all six live readings are available."
+    card_css = "mixed"
+    active_combo_number = None
 elif active_result:
     card_signal, card_condition, card_strategies = active_result
     card_css = "green" if card_signal == "BUY" else "red" if card_signal == "SELL" else "mixed"
 else:
-    card_signal = "DATA UNAVAILABLE"
-    card_condition = "One or more index/VIX readings are missing or stale."
-    card_strategies = "No suggestion until all six market readings are available."
+    card_signal = "LIVE DATA UNAVAILABLE"
+    card_condition = "The current live readings do not form a valid combination."
+    card_strategies = "No options suggestion until valid live data is available."
     card_css = "mixed"
+    active_combo_number = None
 
 def _html_escape(value):
     return (str(value).replace("&", "&amp;").replace("<", "&lt;")
@@ -307,7 +321,7 @@ card_seventh_html = f"""
   </div>
   <div style="margin-top:12px"><div class="market-index-name">CURRENT MARKET CONDITION</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_condition)}</div></div>
   <div style="margin-top:10px"><div class="market-index-name">SUITABLE OPTIONS STRATEGIES</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_strategies)}</div></div>
-  <div class="market-index-meta">Only the current live combination is shown. All five indices must agree for a directional index signal; VIX must confirm for BUY or SELL.</div>
+  <div class="market-index-meta">Market status is shown separately from live data availability. All five indices must agree for a directional index signal; VIX must confirm for BUY or SELL.</div>
 </div>
 """
 st.markdown(card_seventh_html, unsafe_allow_html=True)
