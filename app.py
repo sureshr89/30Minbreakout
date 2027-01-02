@@ -234,7 +234,7 @@ st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', u
 
 
 # Standalone live Dhan WebSocket pressure card; isolated from all strategy logic.
-from live_volume_pressure import get_live_pressure_feed, get_volume_delta_history
+from live_volume_pressure import get_live_pressure_feed
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_nifty_pressure_contract():
@@ -279,13 +279,6 @@ def render_live_pressure_card():
                 st.caption("Estimate only: bid/ask quote test first, tick-rule fallback. Volume increments not matching LTQ remain unclassified; not exchange-confirmed aggressor-side volume.")
         except Exception as exc:
             st.warning(f"Live buyer/seller pressure unavailable: {type(exc).__name__}: {exc}")
-        with st.expander("Previous 3-minute candle history", expanded=False):
-            history = get_volume_delta_history()
-            if history:
-                history_df = pd.DataFrame(history)
-                st.dataframe(history_df, hide_index=True, use_container_width=True)
-            else:
-                st.caption("Completed 3-minute candle history will appear here as the session progresses.")
         st.caption("Display-only. This feed does not affect market direction, strategy selection, entry confirmation or trading signals.")
 
 render_live_pressure_card()
