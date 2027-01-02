@@ -284,7 +284,7 @@ analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
 if (not market_preopen and not market_closed) and (analysis_due or manual_refresh) and (
     manual_refresh
     or st.session_state.get("option_analysis_slot") != analysis_slot
-    or time.time() - st.session_state.get("option_analysis_at", 0) >= 180
+    or time.time() - st.session_state.get("option_analysis_at", 0) >= 60
 ):
     try:
         dhan = connect()
@@ -455,9 +455,26 @@ if opt:
         spot_now is not None and support_now is not None and resistance_now is not None
         and min(support_now, resistance_now) <= spot_now <= max(support_now, resistance_now)
     )
-    # No neutral strategy is recommended when the common indices + VIX
-    # direction filter is not aligned; wait rather than bypassing confirmation.
-    neutral = False
+    # Range-bound strategies require a mixed index basket, falling VIX,
+    # NIFTY WAIT, mixed futures and spot bounded by OI support/resistance.
+    market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
+    market_cards_fresh = market_cards_age <= 90
+    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
+    neutral = bool(
+        entry_window_open and market_cards_fresh and option_data_fresh
+        and indices_complete and five_index_signal == "NEUTRAL"
+        and vix_direction == "FALLING" and future_confirm_signal == "MIXED"
+        and sig == "WAIT" and neutral_range
+        and pcr_now is not None and support_now is not None and resistance_now is not None
+        and support_now < spot_now < resistance_now
+    )
+    # A VIX uptick alone cannot qualify a long-volatility trade. Event calendar,
+    # IV history/percentile and realised-vs-implied move data are not integrated.
+    volatile = bool(
+        entry_window_open and market_cards_fresh and option_data_fresh
+        and indices_complete and five_index_signal == "NEUTRAL"
+        and vix_direction == "RISING" and sig == "WAIT"
+    )
     buy_ce_mode = bullish and vix_direction == "FALLING"
     bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
     buy_pe_mode = bearish and vix_direction == "RISING"
@@ -466,7 +483,8 @@ if opt:
                     "BULL CALL DEBIT SPREAD — FIVE INDICES BUY + VIX " + vix_direction if bull_call_mode else
                     "BUY PE — FIVE INDICES SELL + VIX RISING" if buy_pe_mode else
                     "BEAR PUT DEBIT SPREAD — FIVE INDICES SELL + VIX " + vix_direction if bear_put_mode else
-                    "IRON CONDOR CANDIDATE — NEUTRAL + VIX " + vix_direction if neutral else
+                    "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
+                    "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
                     "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
                     "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
                     "WAIT — FIVE-INDEX / NIFTY PRICE ACTION NOT CONFIRMED")
@@ -499,11 +517,11 @@ if opt:
         f'<div style="font-size:1.05rem;font-weight:850;color:{signal_color};margin:7px 0;">{signal_title}</div>'
         f'<div class="market-index-meta">{opt.get("why","")}</div></div>',
         unsafe_allow_html=True)
-    if bullish or bearish or neutral:
+    if bullish or bearish or neutral or volatile:
         # Display the complete strategy menu for the active direction. Only strategies
         # with fully validated live legs are eligible for ranking; others are explained.
         strategy_menu = []
-        direction = "BULLISH" if bullish else ("BEARISH" if bearish else "NEUTRAL")
+        direction = "BULLISH" if bullish else ("BEARISH" if bearish else "NEUTRAL" if neutral else "VOLATILE")
 
         def find_long_leg(side, target_delta=0.50, min_delta=0.35, max_delta=0.70):
             if chain_for_sell is None or chain_for_sell.empty:
@@ -599,14 +617,15 @@ if opt:
             add_strategy("Bear Put Debit Spread", [long, short_put] if long and short_put else [], debit_metrics,
                          "Defined-risk bearish debit spread; requires a liquid long put and a farther-OTM short put.", "debit")
         elif neutral:
-            short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
-            short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
-            hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
-            hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
-            condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
-            condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
-            add_strategy("Iron Condor", condor_legs, condor_metrics,
-                         "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
+            if neutral:
+                short_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
+                short_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "short", oi_wall=support_now)
+                hedge_ce = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short_ce["strike"]) if short_ce else None
+                hedge_pe = liquid_option_leg(chain_for_sell, "PE", spot_for_sell, "hedge", beyond_strike=short_pe["strike"]) if short_pe else None
+                condor_legs = [short_ce, hedge_ce, short_pe, hedge_pe] if all([short_ce, hedge_ce, short_pe, hedge_pe]) else []
+                condor_metrics = build_credit_strategy(condor_legs) if condor_legs else None
+                add_strategy("Iron Condor", condor_legs, condor_metrics,
+                             "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
 
             # Protected ATM short straddle (Iron Butterfly).
             def find_atm_short(side):
@@ -638,19 +657,20 @@ if opt:
                         "ask_qty":int(r[f"{side} Ask Qty"]),"delta":float(r[f"{side} Delta"]),
                         "spread_pct":float(r["spread_pct"]*100)}
 
-            atm_ce, atm_pe = find_atm_short("CE"), find_atm_short("PE")
-            wing_ce = find_long_leg("CE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
-            wing_pe = find_long_leg("PE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
-            butterfly_legs = [atm_ce, wing_ce, atm_pe, wing_pe] if all([atm_ce, wing_ce, atm_pe, wing_pe]) else []
-            butterfly_metrics = build_credit_strategy(butterfly_legs) if butterfly_legs else None
-            add_strategy("Iron Butterfly", butterfly_legs, butterfly_metrics,
-                         "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
+            if neutral:
+                atm_ce, atm_pe = find_atm_short("CE"), find_atm_short("PE")
+                wing_ce = find_long_leg("CE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
+                wing_pe = find_long_leg("PE", target_delta=0.20, min_delta=0.10, max_delta=0.35)
+                butterfly_legs = [atm_ce, wing_ce, atm_pe, wing_pe] if all([atm_ce, wing_ce, atm_pe, wing_pe]) else []
+                butterfly_metrics = build_credit_strategy(butterfly_legs) if butterfly_legs else None
+                add_strategy("Iron Butterfly", butterfly_legs, butterfly_metrics,
+                             "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
 
             # Long volatility: buy both sides where the market is mixed and a
             # directional or range-selling setup has not been confirmed.
             straddle_ce = find_long_leg("CE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
             straddle_pe = find_long_leg("PE", target_delta=0.50, min_delta=0.35, max_delta=0.70)
-            if straddle_ce and straddle_pe:
+            if neutral and straddle_ce and straddle_pe:
                 debit = straddle_ce["ask"] + straddle_pe["ask"]
                 metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
                            "breakeven":straddle_ce["strike"]+debit,
@@ -661,7 +681,7 @@ if opt:
 
             strangle_ce = find_long_leg("CE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
             strangle_pe = find_long_leg("PE", target_delta=0.25, min_delta=0.15, max_delta=0.35)
-            if strangle_ce and strangle_pe:
+            if neutral and strangle_ce and strangle_pe:
                 debit = strangle_ce["ask"] + strangle_pe["ask"]
                 metrics = {"net_debit":debit,"max_loss":debit,"max_profit":None,
                            "breakeven":strangle_ce["strike"]+debit,
