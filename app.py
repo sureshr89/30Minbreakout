@@ -9,7 +9,7 @@ from streamlit_autorefresh import st_autorefresh
 from dhan_client import connect
 from market_cards import get_index_card_data
 from dhan_client import fetch_minutes
-from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain
+from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future
 
 IST = ZoneInfo("Asia/Kolkata")
 now_ist = datetime.now(IST)
@@ -392,24 +392,72 @@ if opt:
     vix_rising = bool(vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close)
     vix_falling = bool(vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close)
     vix_direction = "RISING" if vix_rising else "FALLING" if vix_falling else "MIXED"
+    # NIFTY futures are the execution-timing confirmation for options, not a
+    # separate futures trade recommendation. Use only completed 5-minute bars.
+    future_confirm_signal = "UNAVAILABLE"
+    future_confirm_reason = "NIFTY futures confirmation has not been fetched."
+    future_confirm_price = future_confirm_ema = future_confirm_vwap = future_volume_ratio = None
+    future_contract = None
+    try:
+        future_contract = resolve_near_future("NIFTY", "NSE", "FUTIDX")
+        future_candles = fetch_minutes(connect(), future_contract, lookback_days=3)
+        f = future_candles.sort_index().copy()
+        if f.index.tz is None:
+            f.index = f.index.tz_localize(IST)
+        else:
+            f.index = f.index.tz_convert(IST)
+        f = f[f.index.date == now_ist.date()].between_time("09:15", "15:30")
+        fb = f.resample("5min", origin="start_day", offset="15min",
+                        label="left", closed="left").agg(
+            {"open":"first","high":"max","low":"min","close":"last","volume":"sum"}).dropna()
+        fb = fb[(fb.index + pd.Timedelta(minutes=5)) <= pd.Timestamp.now(tz=IST)]
+        if len(fb) >= 11:
+            fc = fb["close"]
+            fe = fc.ewm(span=9, adjust=False).mean()
+            fv = (((fb["high"] + fb["low"] + fc) / 3) * fb["volume"]).cumsum() / fb["volume"].cumsum().replace(0, pd.NA)
+            fl = fb.iloc[-1]
+            future_confirm_price = float(fl["close"])
+            future_confirm_ema = float(fe.iloc[-1])
+            future_confirm_vwap = float(fv.iloc[-1])
+            baseline_volume = float(fb["volume"].iloc[-11:-1].mean())
+            future_volume_ratio = float(fl["volume"]) / baseline_volume if baseline_volume > 0 else 0.0
+            future_buy = (future_confirm_price > float(fl["open"])
+                          and future_confirm_price > future_confirm_ema
+                          and future_confirm_price > future_confirm_vwap
+                          and future_confirm_price > float(fb["close"].iloc[-2])
+                          and future_volume_ratio >= 1.5)
+            future_sell = (future_confirm_price < float(fl["open"])
+                           and future_confirm_price < future_confirm_ema
+                           and future_confirm_price < future_confirm_vwap
+                           and future_confirm_price < float(fb["close"].iloc[-2])
+                           and future_volume_ratio >= 1.5)
+            future_confirm_signal = "BUY" if future_buy else "SELL" if future_sell else "MIXED"
+            future_confirm_reason = (
+                f"Completed 5m future candle; close {future_confirm_price:.2f}, "
+                f"EMA9 {future_confirm_ema:.2f}, VWAP {future_confirm_vwap:.2f}, "
+                f"volume {future_volume_ratio:.2f}x previous 10 bars."
+            )
+        else:
+            future_confirm_reason = f"Waiting for 11 completed NIFTY futures 5m candles; available {len(fb)}."
+    except Exception as future_exc:
+        future_confirm_signal = "UNAVAILABLE"
+        future_confirm_reason = f"{type(future_exc).__name__}: {future_exc}"
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
     # The five-index/VIX matrix selects the strategy family. NIFTY's own
     # completed-candle signal remains a required price-action confirmation.
-    bullish = five_index_signal == "BUY" and sig.startswith("BUY CE") and entry_window_open and vix_filter_available
-    bearish = five_index_signal == "SELL" and sig.startswith("BUY PE") and entry_window_open and vix_filter_available
+    bullish = (five_index_signal == "BUY" and vix_direction == "FALLING"
+               and future_confirm_signal == "BUY" and sig.startswith("BUY CE") and entry_window_open)
+    bearish = (five_index_signal == "SELL" and vix_direction == "RISING"
+               and future_confirm_signal == "SELL" and sig.startswith("BUY PE") and entry_window_open)
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
     neutral_range = (
         spot_now is not None and support_now is not None and resistance_now is not None
         and min(support_now, resistance_now) <= spot_now <= max(support_now, resistance_now)
     )
-    neutral = (
-        five_index_signal == "NEUTRAL" and vix_direction in ("FALLING", "MIXED")
-        and sig == "WAIT" and entry_window_open and opt.get("data_fresh", False)
-        and opt.get("completed_5m_bars", 0) >= 25
-        and opt.get("atr") is not None and opt.get("vwap") is not None
-        and pcr_now is not None and 0.90 <= pcr_now <= 1.10 and neutral_range
-    )
+    # No neutral strategy is recommended when the common indices + VIX
+    # direction filter is not aligned; wait rather than bypassing confirmation.
+    neutral = False
     buy_ce_mode = bullish and vix_direction == "FALLING"
     bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
     buy_pe_mode = bearish and vix_direction == "RISING"
@@ -444,6 +492,7 @@ if opt:
         candidate = [short_ce, hedge_ce, short_pe, hedge_pe]
         sell_legs = candidate if all(candidate) else []
     strategy_metrics = build_credit_strategy(sell_legs) if sell_legs else None
+    st.info("NIFTY FUTURES ENTRY FILTER: " + future_confirm_signal + " · " + future_confirm_reason)
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'
@@ -625,7 +674,7 @@ if opt:
         # regime. Rank candidates instead of forcing one matrix-mapped strategy.
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
-        st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY price-action signal: {sig}. Each candidate is independently checked for option OI, volume, quote quality, liquidity and defined risk. The best eligible candidate is ranked; no trade is forced.")
+        st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · NIFTY spot option-chain signal: {sig}. Futures confirmation requires a completed 5m candle, EMA9, VWAP and volume ≥1.5x the previous 10 completed candles.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
             # eligible defined-risk candidates; tie-break on tighter aggregate spreads.
