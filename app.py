@@ -120,11 +120,9 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY", "IND
                 f'<div class="market-index-state">{vix_filter_state}</div>'
                 f'<div class="market-index-meta">Open {vix_open:.2f} · Prev {vix_previous_close:.2f}<br>{vix_note}</div></div>')
         else:
-            vix_error = item.get("error", "VIX data unavailable") if isinstance(item, dict) else "VIX data unavailable"
             card_html.append(
-                '<div class="market-index-card"><div class="market-index-name">INDIA VIX · SELLING FILTER</div>'
-                '<div class="market-index-neutral">DATA UNAVAILABLE</div>'
-                f'<div class="market-index-meta">{vix_error}. New option-selling candidates paused.</div></div>')
+                '<div class="market-index-card"><div class="market-index-name">INDIA VIX</div>'
+                '<div class="market-index-neutral">DATA UNAVAILABLE</div></div>')
         continue
     if item.get("error") or not item:
         card_html.append(
