@@ -1,4 +1,4 @@
-"""Top-of-dashboard index breadth cards using Dhan index candles."""
+"""Top-of-dashboard index breadth cards using Dhan live LTP and session candles."""
 import pandas as pd
 from dhan_client import fetch_minutes
 
@@ -79,7 +79,17 @@ def get_index_card_data(dhan):
                 raise RuntimeError("A completed current-session candle or previous trading close is unavailable")
             day_open = float(current_day["open"].iloc[0])
             previous_close = float(previous_days.groupby(previous_days.index.date).tail(1)["close"].iloc[-1])
-            current_price = float(current_day["close"].iloc[-1])
+            # Use Dhan's live quote LTP for the session comparison, not
+            # the latest candle close. If LTP is unavailable, fail closed.
+            quote_result = dhan.quote_data({
+                row["exchange_segment"]: [int(row["security_id"])]
+            })
+            quote_data = quote_result.get("data", {}) if isinstance(quote_result, dict) else {}
+            segment_data = quote_data.get(row["exchange_segment"], {})
+            quote = segment_data.get(str(row["security_id"]), segment_data.get(int(row["security_id"]), {}))
+            current_price = float(quote["last_price"])
+            if current_price <= 0:
+                raise RuntimeError("Dhan returned an invalid live LTP")
             green = current_price > day_open and current_price > previous_close
             output[label] = {
                 "price": current_price,
