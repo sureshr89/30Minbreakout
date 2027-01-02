@@ -38,18 +38,58 @@ market_preopen = now_ist.weekday() < 5 and not market_exchange_holiday and marke
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
 st.markdown("""
 <style>
-:root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; }
-.stApp { background: radial-gradient(ellipse at 15% 0%, #14243a 0%, #0a1220 48%, #080e19 100%); color: #e8eef8; font-family: inherit; font-size: 14px; }
-.stApp, .stApp * { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-.block-container { max-width: 1500px; padding: 1.5rem 1rem 2.5rem; }
-.stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .4rem !important; }
-.stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .12rem !important; }
-.stMarkdown p, .stMarkdown li, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { font-size: 14px !important; line-height: 1.35 !important; }
-p, li, label, input, textarea, button, [data-testid="stMetricValue"], [data-testid="stMetricLabel"] { line-height: 1.35 !important; }
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+.stApp {
+  background: radial-gradient(ellipse at 15% 0%, #14243a 0%, #0a1220 48%, #080e19 100%);
+  color: #e8eef8;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+.stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea,
+.stApp button, .stApp [data-testid="stMetricValue"], .stApp [data-testid="stMetricLabel"] {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.4;
+}
+.block-container { max-width: 1500px; padding: 1.25rem 1rem 2rem; }
+.stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .5rem !important; }
+.stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] {
+  margin-bottom: .15rem !important;
+}
+.stMarkdown p, .stMarkdown li, [data-testid="stCaptionContainer"] p,
+[data-testid="stAlert"] p, [data-testid="stExpander"] p {
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  margin-top: .15rem !important;
+  margin-bottom: .15rem !important;
+}
+[data-testid="stAlert"] { padding: .75rem .9rem !important; }
+[data-testid="stAlert"] p { font-size: 15px !important; }
+[data-testid="stExpander"] { margin-top: .2rem !important; }
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] [data-testid="stExpanderToggleIcon"] {
+  min-height: 2.75rem;
+  line-height: 1.35 !important;
+}
+[data-testid="stExpander"] summary p {
+  font-size: 14px !important;
+  line-height: 1.35 !important;
+  margin: 0 !important;
+}
 [data-testid="stDataFrame"] { margin-top: .25rem; margin-bottom: .45rem; }
-h1, h2, h3, h4, h5, h6 { line-height: 1.25 !important; margin-top: .25rem !important; margin-bottom: .25rem !important; }
-h1 { font-size: 1.8rem !important; font-weight: 850 !important; color: #f5f8ff; margin: 0 !important; }
-[data-testid="stHeadingWithActionElements"]:has(h1), [data-testid="stHeadingWithActionElements"]:has(h3) { margin: 0 !important; padding: 0 !important; }
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.25 !important;
+  margin-top: .25rem !important;
+  margin-bottom: .3rem !important;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+}
+h1 { font-size: 1.8rem !important; font-weight: 800 !important; color: #f5f8ff; margin: 0 0 .35rem !important; }
+h2 { font-size: 1.45rem !important; }
+h3 { font-size: 1.25rem !important; font-weight: 750 !important; }
+[data-testid="stHeadingWithActionElements"] { margin: 0 !important; padding: 0 !important; }
 .market-index-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .market-index-card { border: 1px solid #344760; border-radius: 12px; padding: 11px 12px; min-height: 112px; background: linear-gradient(145deg,#14243a,#101b2b); min-width: 0; }
 .market-index-card.green { border: 1.5px solid #20f078; background: linear-gradient(145deg,#123c30,#102a29); animation: marketGreenBlink 1.35s infinite; }
@@ -66,13 +106,19 @@ h1 { font-size: 1.8rem !important; font-weight: 850 !important; color: #f5f8ff; 
 .market-index-bearish { color: #ff6478; font-size: .72rem; font-weight: 850; }
 .market-index-neutral { color: #aebed2; font-size: .72rem; font-weight: 700; }
 .market-index-meta { color: #9aabc2; font-size: .68rem; line-height: 1.5; margin-top: 7px; }
-.prayer { margin-top: 1.5rem; padding: .9rem .6rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); }
+.prayer { margin-top: 1rem; padding: .9rem .6rem; border: 1px solid #8b7440; border-radius: 12px; text-align: center; background: linear-gradient(110deg,#211a12,#172033); }
 @media (max-width: 700px) {
-  .block-container { padding: 1rem .65rem 2rem !important; }
-  .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .35rem !important; }
+  .block-container { padding: .8rem .65rem 1.5rem !important; }
+  .stMainBlockContainer [data-testid="stVerticalBlock"] { gap: .4rem !important; }
   .stMarkdown, [data-testid="stCaptionContainer"], [data-testid="stAlert"], [data-testid="stExpander"] { margin-bottom: .1rem !important; }
-  h1 { font-size: 1.8rem !important; margin: 0 !important; line-height: 1.25 !important; }
-  [data-testid="stHeadingWithActionElements"]:has(h1), [data-testid="stHeadingWithActionElements"]:has(h3) { margin: 0 !important; padding: 0 !important; }
+  h1 { font-size: 1.65rem !important; line-height: 1.22 !important; margin-bottom: .3rem !important; }
+  h2 { font-size: 1.35rem !important; }
+  h3 { font-size: 1.18rem !important; }
+  .stMarkdown p, .stMarkdown li, [data-testid="stCaptionContainer"] p { font-size: 13.5px !important; line-height: 1.38 !important; }
+  [data-testid="stAlert"] { padding: .65rem .75rem !important; }
+  [data-testid="stAlert"] p { font-size: 14px !important; line-height: 1.4 !important; }
+  [data-testid="stExpander"] summary { min-height: 2.6rem; padding: .55rem .7rem !important; }
+  [data-testid="stExpander"] summary p { font-size: 13.5px !important; line-height: 1.35 !important; }
   .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .live-combo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .market-index-card { padding: 9px 8px; min-height: 92px; border-radius: 10px; }
