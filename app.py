@@ -3,7 +3,6 @@ from zoneinfo import ZoneInfo
 import time
 
 import streamlit as st
-from streamlit_autorefresh import st_autorefresh
 
 from dhan_client import connect
 from market_cards import get_index_card_data, calculate_manual_market_breadth
@@ -129,7 +128,6 @@ h1 {
 """, unsafe_allow_html=True)
 
 st.title("📈 NIFTY SIGNAL PRO")
-st_autorefresh(interval=180_000, key="index_cards_auto_refresh")
 
 now = datetime.now(IST)
 minutes = now.hour * 60 + now.minute
@@ -218,8 +216,8 @@ if data_error:
 # Manual direction selection: no automatic generator or technical-analysis filters.
 st.divider()
 st.subheader("Manual Options Strategy — OI Analysis")
-st.caption("Select the side yourself. The recommendation uses the NIFTY option chain; the six market cards do not choose a direction.")
-direction = st.radio("Your market view", ["BUY SIDE", "SELL SIDE", "NEUTRAL SIDE"], horizontal=True, key="manual_oi_direction")
+st.caption("Market direction remains BUY / SELL / MIXED. Choose an independent options strategy category below.")
+direction = st.radio("Options strategy category", ["BUY SIDE", "SELL SIDE", "NEUTRAL SIDE", "BREAKOUT"], horizontal=True, key="manual_oi_direction")
 if st.button("Analyse OI and rank strategies", type="primary", key="run_manual_oi"):
     st.session_state["run_manual_oi_analysis"] = True
 if st.session_state.get("run_manual_oi_analysis"):
