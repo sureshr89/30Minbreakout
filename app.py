@@ -557,10 +557,18 @@ if opt:
     spot_price = opt.get("spot")
     spot_ema_ok_bull = spot_trend == "BULLISH" and spot_price is not None and spot_vwap is not None and spot_price > spot_vwap
     spot_ema_ok_bear = spot_trend == "BEARISH" and spot_price is not None and spot_vwap is not None and spot_price < spot_vwap
-    bullish = (five_index_signal == "BUY" and vix_filter_available
+    market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
+    market_cards_fresh = market_cards_age <= 200
+    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
+    # Enforce the nine-combination matrix: only BUY+FALLING VIX and
+    # SELL+RISING VIX can produce directional strategies. Mixed combinations
+    # remain non-directional regardless of futures/spot confirmation.
+    bullish = (market_cards_fresh and option_data_fresh
+               and five_index_signal == "BUY" and vix_falling
                and future_confirm_signal == "BUY" and spot_ema_ok_bull
                and sig.startswith("BUY CE") and entry_window_open)
-    bearish = (five_index_signal == "SELL" and vix_filter_available
+    bearish = (market_cards_fresh and option_data_fresh
+               and five_index_signal == "SELL" and vix_rising
                and future_confirm_signal == "SELL" and spot_ema_ok_bear
                and sig.startswith("BUY PE") and entry_window_open)
     pcr_now = opt.get("pcr")
@@ -571,9 +579,6 @@ if opt:
     )
     # Range-bound strategies require mixed NIFTY conditions, falling VIX,
     # NIFTY WAIT, mixed futures and spot bounded by OI support/resistance.
-    market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
-    market_cards_fresh = market_cards_age <= 200
-    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
     neutral = bool(
         entry_window_open and market_cards_fresh and option_data_fresh
         and indices_complete and five_index_signal == "MIXED"
@@ -716,8 +721,11 @@ if opt:
                 name = "Call Ratio Backspread (1:2)"
                 reason = "Sell 1 nearer-OTM call and buy 2 farther-OTM calls. Upside profit is theoretically unlimited; downside risk is limited to the premium debit and the spread valley."
             else:
+                # Expiry loss can be worst either at the long-put strike
+                # (the spread valley) or at zero underlying price.
+                zero_price_loss = short["strike"] - 2 * long["strike"] + net_debit
+                max_loss = max(width + net_debit, zero_price_loss, net_debit)
                 max_profit = max(0.0, 2 * long["strike"] - short["strike"] - net_debit)
-                max_loss = width + net_debit
                 metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":max_profit,
                            "breakeven":2 * long["strike"] - short["strike"] - net_debit,
                            "upper_be":short["strike"] + net_debit}
