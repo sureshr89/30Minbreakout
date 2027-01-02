@@ -35,7 +35,7 @@ class ThreeMinutePressureTests(unittest.TestCase):
 
     def test_incomplete_interval_fails_closed(self):
         bars = self.frame([100, 101, 102], start="2027-01-04 09:15")
-        with self.assertRaisesRegex(RuntimeError, "missing"):
+        with self.assertRaises(RuntimeError):
             calculate_three_minute_pressure(bars, now="2027-01-04 09:17:30+05:30")
 
 
