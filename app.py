@@ -572,7 +572,7 @@ if opt:
     # Range-bound strategies require mixed NIFTY conditions, falling VIX,
     # NIFTY WAIT, mixed futures and spot bounded by OI support/resistance.
     market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
-    market_cards_fresh = market_cards_age <= 90
+    market_cards_fresh = market_cards_age <= 200
     option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
     neutral = bool(
         entry_window_open and market_cards_fresh and option_data_fresh
@@ -840,7 +840,8 @@ if opt:
         # regime. Rank candidates instead of forcing one matrix-mapped strategy.
 
         st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
-        st.caption(f"NIFTY signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · Futures OI: {futures_oi_pattern if "futures_oi_pattern" in locals() else "UNAVAILABLE"} · Spot trend/VWAP: {spot_trend} · NIFTY spot option-chain signal: {sig}. Directional entries require five-index/VIX agreement, spot EMA/VWAP, futures EMA/VWAP, volume expansion and futures OI buildup.")
+        futures_oi_display = futures_oi_pattern if "futures_oi_pattern" in locals() else "UNAVAILABLE"
+        st.caption(f"NIFTY signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY Futures 5m confirmation: {future_confirm_signal} · Futures OI: {futures_oi_display} · Spot trend/VWAP: {spot_trend} · NIFTY spot option-chain signal: {sig}. Directional entries require five-index/VIX agreement, spot EMA/VWAP, futures EMA/VWAP, volume expansion and futures OI buildup.")
         st.caption(f"Liquidity gates per leg: bid and ask available, both-side depth > 0, volume ≥ {MIN_OPTION_VOLUME:,}, OI ≥ {MIN_OPTION_OI:,}, bid–ask spread ≤ {MAX_OPTION_SPREAD_PCT:.1f}%. Every leg must pass; otherwise the strategy is rejected.")
         st.caption("Coverage note: covered calls are held back until the app can confirm owned NIFTY-equivalent holdings and quantity. Unhedged short straddles/strangles are deliberately excluded because their loss and margin exposure are not bounded by the current risk model.")
         if strategy_menu:
