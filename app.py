@@ -14,8 +14,26 @@ from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_c
 IST = ZoneInfo("Asia/Kolkata")
 now_ist = datetime.now(IST)
 market_minutes_now = now_ist.hour * 60 + now_ist.minute
-market_preopen = now_ist.weekday() < 5 and market_minutes_now < (9 * 60 + 15)
+
+# NSE/BSE equity and equity-derivatives weekday holidays (official 2027 calendar).
+# Update this list when the exchange publishes its next annual calendar.
+NSE_HOLIDAYS = {
+    "2027-01-26": "Republic Day",
+    "2027-03-10": "Id-Ul-Fitr (Ramadan Eid)",
+    "2027-03-22": "Holi",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Babasaheb Ambedkar Jayanti",
+    "2027-04-15": "Shri Ram Navami",
+    "2027-04-19": "Shri Mahavir Jayanti",
+    "2027-05-17": "Bakri Id",
+    "2027-06-16": "Muharram",
+    "2027-10-29": "Diwali Laxmi Pujan (special Muhurat session may be announced)",
+}
 market_weekend = now_ist.weekday() >= 5
+market_holiday_name = NSE_HOLIDAYS.get(now_ist.date().isoformat())
+market_exchange_holiday = bool(market_holiday_name)
+market_closed = market_weekend or market_exchange_holiday
+market_preopen = now_ist.weekday() < 5 and not market_exchange_holiday and market_minutes_now < (9 * 60 + 15)
 
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
 st.markdown("""
@@ -71,7 +89,7 @@ st.title("📈 NIFTY SIGNAL PRO")
 st_autorefresh(interval=60_000, key="index_cards_auto_refresh")
 manual_refresh = st.button("🔄 Refresh now · Recalculate strategy & strikes", type="primary", use_container_width=True)
 
-if market_preopen or market_weekend:
+if market_preopen or market_closed:
     # Do not request or classify live signals before the regular session opens.
     st.session_state.market_cards_data = {}
     st.session_state.market_cards_error = None
@@ -125,12 +143,12 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
         else:
             card_html.append(
                 '<div class="market-index-card"><div class="market-index-name">INDIA VIX</div>'
-                f'<div class="market-index-neutral">{ "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED" if market_weekend else "DATA UNAVAILABLE" }</div></div>')
+                f'<div class="market-index-neutral">{ "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED" if market_closed else "DATA UNAVAILABLE" }</div></div>')
         continue
     if item.get("error") or not item:
         card_html.append(
             f'<div class="market-index-card"><div class="market-index-name">{label}</div>'
-            f'<div class="market-index-neutral">{ "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED" if market_weekend else "DATA UNAVAILABLE" }</div></div>')
+            f'<div class="market-index-neutral">{ "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED" if market_closed else "DATA UNAVAILABLE" }</div></div>')
         continue
     price = float(item["price"])
     day_open = float(item["today_open"])
@@ -166,7 +184,7 @@ for combo_name in combo_labels:
     combo_price, combo_open, combo_prev = (float(combo_row["price"]), float(combo_row["today_open"]), float(combo_row["previous_close"]))
     combo_states[combo_name] = "BUY" if combo_price > combo_open and combo_price > combo_prev else "SELL" if combo_price < combo_open and combo_price < combo_prev else "MIXED"
 combo_vix_state = "FALLING" if vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close else "RISING" if vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close else "MIXED" if vix_filter_available else "UNAVAILABLE"
-if market_preopen or market_weekend:
+if market_preopen or market_closed:
     combo_index_signal = "NOT OPEN" if market_preopen else "CLOSED"
     combo_vix_state = "NOT OPEN" if market_preopen else "CLOSED"
     combo_direction = "UNAVAILABLE"
@@ -181,7 +199,7 @@ else:
     combo_direction, combo_css = "MIXED", "mixed"
 combo_details = " · ".join(f"{name}: {combo_states[name]}" for name in combo_labels) + f" · INDIA VIX: {combo_vix_state}"
 combo_index_signal = ("NOT OPEN" if market_preopen else
-                      "CLOSED" if market_weekend else
+                      "CLOSED" if market_closed else
                       "BUY" if combo_complete and all(v == "BUY" for v in combo_states.values()) else
                       "SELL" if combo_complete and all(v == "SELL" for v in combo_states.values()) else "MIXED")
 if not combo_complete or combo_vix_state == "UNAVAILABLE":
@@ -216,7 +234,7 @@ else:
     combo_condition = "MIXED / CHOPPY MARKET"
     combo_action = "WAIT — no clear directional edge."
     dashboard_action = "Continue monitoring; only rank a strategy if its own setup and risk checks pass."
-combo_direction = ("UNAVAILABLE" if market_preopen or market_weekend else
+combo_direction = ("UNAVAILABLE" if market_preopen or market_closed else
                   combo_index_signal if ((combo_index_signal == "BUY" and combo_vix_state == "FALLING") or (combo_index_signal == "SELL" and combo_vix_state == "RISING")) else "MIXED")
 combo_css = "green" if combo_direction == "BUY" else "red" if combo_direction == "SELL" else "mixed"
 
@@ -233,7 +251,7 @@ combo_condition_map = {
     ("SELL", "RISING"): "STRONG BEARISH TREND",
 }
 combo_condition = ("MARKET NOT OPEN" if market_preopen else
-                   "MARKET CLOSED" if market_weekend else
+                   "MARKET CLOSED" if market_closed else
                    combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE"))
 st.markdown(
     f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
@@ -257,9 +275,9 @@ st.caption("Auto-refreshes every 1 minute · Data source: Dhan")
 # not live intraday OI buildup.
 now_ist = datetime.now(IST)
 market_minutes = now_ist.hour * 60 + now_ist.minute
-if now_ist.weekday() < 5 and market_minutes >= 15 * 60:
+if not market_closed and now_ist.weekday() < 5 and market_minutes >= 15 * 60:
     st.warning("SQUARE-OFF REMINDER: review and close intraday positions through your broker. This dashboard cannot place exit orders.")
-elif now_ist.weekday() < 5 and market_minutes >= 14 * 60:
+elif not market_closed and now_ist.weekday() < 5 and market_minutes >= 14 * 60:
     st.warning("NO NEW ENTRIES after 2:00 PM IST. Review and manage any existing positions.")
 analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 920
 analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
