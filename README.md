@@ -34,3 +34,11 @@ Streamlit dashboard focused on NIFTY spot, near-month futures and the weekly opt
 - Range strategies are now gated by fresh data, mixed five-index conditions, falling VIX, mixed futures, a NIFTY WAIT signal and spot strictly between option-chain OI support/resistance. Iron Condor and Iron Butterfly candidates are generated only in that regime.
 - Rising VIX with mixed indices is labelled volatile/event watch, not an automatic long-straddle/strangle recommendation. An event calendar, IV history/percentile and realised-versus-implied movement model are not currently available, so the app fails closed rather than treating a VIX uptick as sufficient evidence.
 - Strategy prices and payoff figures remain indicative per underlying unit before costs and lot multiplier. No broker orders are placed.
+
+
+## Expanded strategy coverage and layout consistency
+- Added a 1:2 call ratio backspread and 1:2 put ratio backspread to the directional strategy candidates. Both require valid same-expiry legs, positive debit, liquid quotes and defined payoff calculations; the call backspread retains theoretically unlimited upside, while the put backspread accounts for the underlying's zero-price floor.
+- Added a long call butterfly (1:2:1) with ordered strikes, near-symmetric wings, positive debit and defined maximum loss. All strategy legs show their quantity ratio.
+- Covered calls are not auto-recommended because the app does not know the user's existing share/portfolio holdings. Unhedged short straddles and strangles remain excluded because their risk/margin cannot be validated safely by the current model.
+- Option-analysis data older than 90 seconds is now suppressed for all strategy recommendations, not merely the neutral strategy branch.
+- Standardized the page font family and base text size across desktop and mobile, aligned heading sizing, tightened vertical spacing, and reduced excess margins around text and tables.
