@@ -15,7 +15,8 @@ Streamlit dashboard focused on NIFTY spot, near-month futures and the weekly opt
 ## Data and safety notes
 - Dhan credentials belong in Streamlit Secrets as `DHAN_CLIENT_ID` and `DHAN_ACCESS_TOKEN`. Never commit secrets or share tokens in chat.
 - The app requests 14 calendar days of Dhan intraday minute candles to build the previous-session swing map. Provider history limits and account entitlements may affect availability.
-- The app compares consecutive successful same-session, same-expiry option-chain snapshots to calculate strike-wise CE/PE intraday OI changes. Deltas are labelled since the prior successful snapshot; Dhan `previous_oi` remains a previous-session reference and is never used as an intraday delta.\n- ATM IV and ATM straddle are tracked snapshot-to-snapshot as volatility context. These are not standalone directional signals, and the first snapshot establishes a baseline only.
+- The app compares consecutive successful same-session, same-expiry option-chain snapshots to calculate strike-wise CE/PE intraday OI changes. Deltas are labelled since the prior successful snapshot; Dhan `previous_oi` remains a previous-session reference and is never used as an intraday delta.
+- ATM IV and ATM straddle are tracked snapshot-to-snapshot as volatility context. These are not standalone directional signals, and the first snapshot establishes a baseline only.
 - No strategy is guaranteed profitable. Verify live quotes and risk independently.
 
 ## Run locally
