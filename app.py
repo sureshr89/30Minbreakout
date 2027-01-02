@@ -107,33 +107,47 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "MIDCAP NIFTY"]:
 
 st.markdown('<div class="market-index-grid">' + "".join(card_html) + '</div>', unsafe_allow_html=True)
 
-# India VIX is displayed as a separate volatility/risk filter. It does not count
-# as a sixth directional index in the existing five-index breadth confirmation.
+# India VIX is a separate option-selling filter, never a sixth directional index.
+# Falling VIX versus today's open is the preferred condition for considering
+# defined-risk credit spreads. The previous close distinguishes cooling from elevated VIX.
 vix_item = card_data.get("INDIA VIX", {})
-if vix_item and not vix_item.get("error"):
+vix_filter_available = bool(vix_item and not vix_item.get("error") and
+                            all(k in vix_item for k in ("price", "today_open", "previous_close")))
+vix_selling_ok = False
+vix_filter_state = "VIX DATA UNAVAILABLE — OPTION SELLING BLOCKED"
+if vix_filter_available:
     vix_value = float(vix_item["price"])
-    if vix_value < 15:
-        vix_state, vix_css = "LOWER VOLATILITY", "green"
-        vix_note = "Options premiums may be relatively cheaper; still check actual IV and spreads."
-    elif vix_value < 20:
-        vix_state, vix_css = "MODERATE VOLATILITY", "mixed"
-        vix_note = "Normal-to-elevated movement risk; compare premiums with expected move."
-    elif vix_value < 25:
-        vix_state, vix_css = "HIGH VOLATILITY", "red"
-        vix_note = "Larger swings and wider premiums are possible; reduce risk and check spreads."
+    vix_open = float(vix_item["today_open"])
+    vix_previous_close = float(vix_item["previous_close"])
+    vix_below_open = vix_value < vix_open
+    vix_below_previous_close = vix_value < vix_previous_close
+    vix_selling_ok = vix_below_open
+    if vix_below_open and vix_below_previous_close:
+        vix_filter_state = "FAVOURABLE — VIX BELOW OPEN & PREVIOUS CLOSE"
+        vix_css = "green"
+        vix_note = "Volatility is lower than both references. Option selling may be considered only after all other checks pass."
+    elif vix_below_open and not vix_below_previous_close:
+        vix_filter_state = "POTENTIAL WINDOW — VIX BELOW OPEN, ABOVE PREVIOUS CLOSE"
+        vix_css = "mixed"
+        vix_note = "VIX is cooling today but remains above yesterday's close. Consider only with confirmed direction/range and strong liquidity."
+    elif not vix_below_open and vix_below_previous_close:
+        vix_filter_state = "CAUTION — VIX ABOVE OPEN, BELOW PREVIOUS CLOSE"
+        vix_css = "mixed"
+        vix_note = "Volatility is rising during today's session. New credit-spread candidates are paused."
     else:
-        vix_state, vix_css = "VERY HIGH VOLATILITY", "red"
-        vix_note = "Stress-like volatility; avoid forcing option-selling trades."
+        vix_filter_state = "AVOID FRESH SELLING — VIX ABOVE OPEN & PREVIOUS CLOSE"
+        vix_css = "red"
+        vix_note = "Volatility is higher than both references. Wait for VIX to cool below today's open."
     st.markdown(
-        f'<div class="market-index-card {vix_css}" style="margin-top:10px;max-width:420px;">'
-        f'<div class="market-index-name">INDIA VIX · VOLATILITY METER</div>'
+        f'<div class="market-index-card {vix_css}" style="margin-top:10px;max-width:520px;">'
+        f'<div class="market-index-name">INDIA VIX · OPTION-SELLING FILTER</div>'
         f'<div class="market-index-price">{vix_value:.2f}</div>'
-        f'<div class="market-index-state">{vix_state}</div>'
-        f'<div class="market-index-meta">{vix_note}</div></div>',
+        f'<div class="market-index-state">{vix_filter_state}</div>'
+        f'<div class="market-index-meta">Open {vix_open:.2f} · Prev close {vix_previous_close:.2f}<br>{vix_note}</div></div>',
         unsafe_allow_html=True)
 else:
     vix_error = vix_item.get("error", "VIX data unavailable") if isinstance(vix_item, dict) else "VIX data unavailable"
-    st.warning("INDIA VIX: " + vix_error + ". Volatility filter unavailable; existing five-index direction rule remains unchanged.")
+    st.warning("INDIA VIX: " + vix_error + ". Option-selling candidates are paused until the VIX filter has valid data.")
 
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
@@ -251,8 +265,11 @@ if opt:
     all_bearish = len(index_states) == 5 and all(s == "BEARISH" for s in index_states)
     mixed_indices = len(index_states) == 5 and any(s == "BULLISH" for s in index_states) and any(s == "BEARISH" for s in index_states)
     entry_window_open = now_ist.weekday() < 5 and (9 * 60 + 30) <= market_minutes < (14 * 60)
-    bullish = sig.startswith("BUY CE") and all_bullish and entry_window_open
-    bearish = sig.startswith("BUY PE") and all_bearish and entry_window_open
+    # VIX is an additional option-selling gate. Existing NIFTY and five-index
+    # direction conditions remain unchanged; fresh credit-spread candidates are
+    # considered only when VIX is below today's open.
+    bullish = sig.startswith("BUY CE") and all_bullish and entry_window_open and vix_selling_ok
+    bearish = sig.startswith("BUY PE") and all_bearish and entry_window_open and vix_selling_ok
     pcr_now = opt.get("pcr")
     spot_now, support_now, resistance_now = opt.get("spot"), opt.get("support"), opt.get("resistance")
     # Mixed five-index direction is required for neutral evaluation. Existing
@@ -268,6 +285,7 @@ if opt:
         and opt.get("atr") is not None and opt.get("vwap") is not None
         and pcr_now is not None and 0.90 <= pcr_now <= 1.10
         and neutral_range
+        and vix_selling_ok
     )
     signal_title = ("BULLISH — BULL PUT SPREAD CANDIDATE" if bullish else
                     "BEARISH — BEAR CALL SPREAD CANDIDATE" if bearish else
