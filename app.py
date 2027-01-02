@@ -470,6 +470,7 @@ if opt:
     # separate futures trade recommendation. Use only completed 5-minute bars.
     future_confirm_signal = "UNAVAILABLE"
     future_confirm_reason = "NIFTY futures confirmation has not been fetched."
+    futures_oi_pattern = "UNAVAILABLE"
     future_confirm_price = future_confirm_ema = future_confirm_vwap = future_volume_ratio = None
     future_contract = None
     try:
@@ -567,7 +568,7 @@ if opt:
     option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
     neutral = bool(
         entry_window_open and market_cards_fresh and option_data_fresh
-        and indices_complete and five_index_signal == "NEUTRAL"
+        and indices_complete and five_index_signal == "MIXED"
         and vix_direction == "FALLING" and future_confirm_signal == "MIXED"
         and sig == "WAIT" and neutral_range
         and pcr_now is not None and support_now is not None and resistance_now is not None
@@ -577,7 +578,7 @@ if opt:
     # IV history/percentile and realised-vs-implied move data are not integrated.
     volatile = bool(
         entry_window_open and market_cards_fresh and option_data_fresh
-        and indices_complete and five_index_signal == "NEUTRAL"
+        and indices_complete and five_index_signal == "MIXED"
         and vix_direction == "RISING" and sig == "WAIT"
     )
     buy_ce_mode = bullish and vix_direction == "FALLING"
@@ -590,7 +591,7 @@ if opt:
                     "BEAR PUT DEBIT SPREAD — NIFTY SELL + VIX " + vix_direction if bear_put_mode else
                     "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
                     "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
-                    "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "NEUTRAL" and vix_direction == "RISING" else
+                    "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "MIXED" and vix_direction == "RISING" else
                     "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
                     "WAIT — NIFTY PRICE ACTION NOT CONFIRMED")
     signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
