@@ -622,10 +622,8 @@ if opt:
     bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
     buy_pe_mode = bearish and vix_direction == "RISING"
     bear_put_mode = bearish and vix_direction in ("FALLING", "MIXED")
-    signal_title = ("BUY CE — NIFTY BUY + VIX FALLING" if buy_ce_mode else
-                    "BULL CALL DEBIT SPREAD — NIFTY BUY + VIX " + vix_direction if bull_call_mode else
-                    "BUY PE — NIFTY SELL + VIX RISING" if buy_pe_mode else
-                    "BEAR PUT DEBIT SPREAD — NIFTY SELL + VIX " + vix_direction if bear_put_mode else
+    signal_title = ("BULL PUT CREDIT SPREAD CANDIDATE — NIFTY BUY + VIX FALLING" if bullish else
+                    "BEAR CALL CREDIT SPREAD CANDIDATE — NIFTY SELL + VIX RISING" if bearish else
                     "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
                     "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
                     "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "MIXED" and vix_direction == "RISING" else
