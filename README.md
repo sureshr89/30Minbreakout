@@ -41,7 +41,7 @@ Streamlit dashboard focused on NIFTY spot, near-month futures and the weekly opt
 - Added a 1:2 call ratio backspread and 1:2 put ratio backspread to the directional strategy candidates. Both require valid same-expiry legs, positive debit, liquid quotes and defined payoff calculations; the call backspread retains theoretically unlimited upside, while the put backspread accounts for the underlying's zero-price floor.
 - Added a long call butterfly (1:2:1) with ordered strikes, near-symmetric wings, positive debit and defined maximum loss. All strategy legs show their quantity ratio.
 - Covered calls are not auto-recommended because the app does not know the user's existing share/portfolio holdings. Unhedged short straddles and strangles remain excluded because their risk/margin cannot be validated safely by the current model.
-- Option-analysis data older than 90 seconds is now suppressed for all strategy recommendations, not merely the neutral strategy branch.
+- Option-analysis data older than 210 seconds is now suppressed for all strategy recommendations, not merely the neutral strategy branch.
 - Standardized the page font family and base text size across desktop and mobile, aligned heading sizing, tightened vertical spacing, and reduced excess margins around text and tables.
 
 

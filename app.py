@@ -622,16 +622,8 @@ if opt:
     bull_call_mode = bullish and vix_direction in ("RISING", "MIXED")
     buy_pe_mode = bearish and vix_direction == "RISING"
     bear_put_mode = bearish and vix_direction in ("FALLING", "MIXED")
-    signal_title = ("BUY CE — NIFTY BUY + VIX FALLING" if buy_ce_mode else
-                    "BULL CALL DEBIT SPREAD — NIFTY BUY + VIX " + vix_direction if bull_call_mode else
-                    "BUY PE — NIFTY SELL + VIX RISING" if buy_pe_mode else
-                    "BEAR PUT DEBIT SPREAD — NIFTY SELL + VIX " + vix_direction if bear_put_mode else
-                    "IRON CONDOR CANDIDATE — CONFIRMED RANGE" if neutral else
-                    "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED" if volatile else
-                    "WAIT — NEUTRAL + VIX RISING" if five_index_signal == "MIXED" and vix_direction == "RISING" else
-                    "NO NEW ENTRIES — ENTRY WINDOW CLOSED" if not entry_window_open else
-                    "WAIT — NIFTY PRICE ACTION NOT CONFIRMED")
-    signal_color = "#20f078" if bullish else ("#ff6478" if bearish else ("#ffd43b" if neutral else "#aebed2"))
+    signal_title = "WAIT — VALIDATED STRATEGY NOT AVAILABLE"
+    signal_color = "#aebed2"
     chain_for_sell = st.session_state.get("option_chain_master")
     spot_for_sell = opt.get("spot")
     sell_legs = []
@@ -653,6 +645,42 @@ if opt:
         candidate = [short_ce, hedge_ce, short_pe, hedge_pe]
         sell_legs = candidate if all(candidate) else []
     strategy_metrics = build_credit_strategy(sell_legs) if sell_legs else None
+    # A directional market regime is not itself an executable strategy.
+    # Only label the primary credit-spread candidate when both legs and payoff
+    # metrics passed validation; otherwise keep the headline explicitly on WAIT.
+    if bullish:
+        if strategy_metrics:
+            signal_title = "BULL PUT CREDIT SPREAD CANDIDATE — NIFTY BUY + VIX FALLING"
+            signal_color = "#20f078"
+        else:
+            signal_title = "WAIT — NO VALID BULL PUT CREDIT SPREAD"
+            signal_color = "#ffd43b"
+    elif bearish:
+        if strategy_metrics:
+            signal_title = "BEAR CALL CREDIT SPREAD CANDIDATE — NIFTY SELL + VIX RISING"
+            signal_color = "#ff6478"
+        else:
+            signal_title = "WAIT — NO VALID BEAR CALL CREDIT SPREAD"
+            signal_color = "#ffd43b"
+    elif neutral:
+        if strategy_metrics:
+            signal_title = "IRON CONDOR CANDIDATE — CONFIRMED RANGE"
+            signal_color = "#ffd43b"
+        else:
+            signal_title = "WAIT — NO VALID IRON CONDOR"
+            signal_color = "#ffd43b"
+    elif volatile:
+        signal_title = "VOLATILE / EVENT WATCH — EVENT AND IV HISTORY REQUIRED"
+        signal_color = "#ffd43b"
+    elif five_index_signal == "MIXED" and vix_direction == "RISING":
+        signal_title = "WAIT — NEUTRAL + VIX RISING"
+        signal_color = "#aebed2"
+    elif not entry_window_open:
+        signal_title = "NO NEW ENTRIES — ENTRY WINDOW CLOSED"
+        signal_color = "#aebed2"
+    else:
+        signal_title = "WAIT — NIFTY PRICE ACTION NOT CONFIRMED"
+        signal_color = "#aebed2"
     st.info("NIFTY FUTURES ENTRY FILTER: " + future_confirm_signal + " · " + future_confirm_reason)
     pcr_label = ("Bullish context (>1.10)" if opt.get("pcr") is not None and opt["pcr"] > 1.10
                  else "Bearish context (<0.70)" if opt.get("pcr") is not None and opt["pcr"] < 0.70

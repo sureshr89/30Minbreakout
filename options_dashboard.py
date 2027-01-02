@@ -259,13 +259,17 @@ def analyse_chain(df, spot, spot_candles):
 
     price_up = completed_count >= 2 and float(bars["close"].iloc[-1]) > float(bars["close"].iloc[-2])
     price_down = completed_count >= 2 and float(bars["close"].iloc[-1]) < float(bars["close"].iloc[-2])
-    intraday_oi_available = bool(
-        "CE Intraday OI Change" in x and "PE Intraday OI Change" in x
-        and x[["CE Intraday OI Change", "PE Intraday OI Change"]].dropna(how="any").shape[0] > 0
-    )
+    # Require paired CE+PE deltas across most of the seven nearest strikes.
+    # Missing strike comparisons are unknown, never silently converted to zero.
+    paired_near = near[["CE Intraday OI Change", "PE Intraday OI Change"]].apply(
+        pd.to_numeric, errors="coerce"
+    ).dropna(how="any") if {
+        "CE Intraday OI Change", "PE Intraday OI Change"
+    }.issubset(near.columns) else pd.DataFrame()
+    intraday_oi_available = len(paired_near) >= min(5, len(near)) and len(near) >= 5
     if intraday_oi_available:
-        near_ce_intraday = float(pd.to_numeric(near["CE Intraday OI Change"], errors="coerce").fillna(0).sum())
-        near_pe_intraday = float(pd.to_numeric(near["PE Intraday OI Change"], errors="coerce").fillna(0).sum())
+        near_ce_intraday = float(paired_near["CE Intraday OI Change"].sum())
+        near_pe_intraday = float(paired_near["PE Intraday OI Change"].sum())
         bull_oi = near_pe_intraday > 0 and near_pe_intraday > near_ce_intraday
         bear_oi = near_ce_intraday > 0 and near_ce_intraday > near_pe_intraday
         oi_read = ("Nearby PE OI added more than CE OI since the prior successful snapshot."
