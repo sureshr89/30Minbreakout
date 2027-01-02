@@ -129,89 +129,93 @@ h1 {
 
 st.title("📈 NIFTY SIGNAL PRO")
 
-now = datetime.now(IST)
-minutes = now.hour * 60 + now.minute
-market_closed = now.weekday() >= 5 or minutes >= 15 * 60 + 30
-market_preopen = now.weekday() < 5 and minutes < 9 * 60 + 15
-
-if market_closed or market_preopen:
-    card_data = {}
-    data_error = None
-else:
-    if ("market_cards_data" not in st.session_state
-            or time.time() - st.session_state.get("market_cards_at", 0) >= 180):
-        try:
-            st.session_state.market_cards_data = get_index_card_data(connect())
-            st.session_state.market_cards_error = None
-        except Exception as exc:
-            st.session_state.market_cards_data = {}
-            st.session_state.market_cards_error = f"{type(exc).__name__}: {exc}"
-        st.session_state.market_cards_at = time.time()
-    card_data = st.session_state.get("market_cards_data", {})
-    data_error = st.session_state.get("market_cards_error")
-
-cards = []
-for name in INDEX_NAMES:
-    item = card_data.get(name, {})
+@st.fragment(run_every=180)
+def render_market_cards():
+    now = datetime.now(IST)
+    minutes = now.hour * 60 + now.minute
+    market_closed = now.weekday() >= 5 or minutes >= 15 * 60 + 30
+    market_preopen = now.weekday() < 5 and minutes < 9 * 60 + 15
+    
+    if market_closed or market_preopen:
+        card_data = {}
+        data_error = None
+    else:
+        if ("market_cards_data" not in st.session_state
+                or time.time() - st.session_state.get("market_cards_at", 0) >= 180):
+            try:
+                st.session_state.market_cards_data = get_index_card_data(connect())
+                st.session_state.market_cards_error = None
+            except Exception as exc:
+                st.session_state.market_cards_data = {}
+                st.session_state.market_cards_error = f"{type(exc).__name__}: {exc}"
+            st.session_state.market_cards_at = time.time()
+        card_data = st.session_state.get("market_cards_data", {})
+        data_error = st.session_state.get("market_cards_error")
+    
+    cards = []
+    for name in INDEX_NAMES:
+        item = card_data.get(name, {})
+        if market_preopen:
+            cards.append(
+                f'<div class="index-card"><div class="index-name">{name}</div>'
+                '<div class="index-state neutral">MARKET NOT OPEN</div></div>'
+            )
+            continue
+        if market_closed:
+            cards.append(
+                f'<div class="index-card"><div class="index-name">{name}</div>'
+                '<div class="index-state neutral">MARKET CLOSED</div></div>'
+            )
+            continue
+        if data_error or not item or item.get("error"):
+            cards.append(
+                f'<div class="index-card"><div class="index-name">{name}</div>'
+                '<div class="index-state neutral">DATA UNAVAILABLE</div></div>'
+            )
+            continue
+    
+        price = float(item["price"])
+        day_open = float(item["today_open"])
+        previous_close = float(item["previous_close"])
+        above_open = price > day_open
+        above_previous = price > previous_close
+        bullish = above_open and above_previous
+        bearish = price < day_open and price < previous_close
+        state = "BULLISH" if bullish else "BEARISH" if bearish else "MIXED"
+        css = "green" if bullish else "red" if bearish else "mixed"
+        cards.append(
+            f'<div class="index-card {css}">'
+            f'<div class="index-name">{name}</div>'
+            f'<div class="index-price">{price:,.2f}</div>'
+            f'<div class="index-state {css}">{state}</div>'
+            f'<div class="index-meta">Open {day_open:,.2f} · Prev {previous_close:,.2f}</div>'
+            '</div>'
+        )
+    
+    breadth = calculate_manual_market_breadth(card_data)
     if market_preopen:
-        cards.append(
-            f'<div class="index-card"><div class="index-name">{name}</div>'
-            '<div class="index-state neutral">MARKET NOT OPEN</div></div>'
-        )
-        continue
-    if market_closed:
-        cards.append(
-            f'<div class="index-card"><div class="index-name">{name}</div>'
-            '<div class="index-state neutral">MARKET CLOSED</div></div>'
-        )
-        continue
-    if data_error or not item or item.get("error"):
-        cards.append(
-            f'<div class="index-card"><div class="index-name">{name}</div>'
-            '<div class="index-state neutral">DATA UNAVAILABLE</div></div>'
-        )
-        continue
-
-    price = float(item["price"])
-    day_open = float(item["today_open"])
-    previous_close = float(item["previous_close"])
-    above_open = price > day_open
-    above_previous = price > previous_close
-    bullish = above_open and above_previous
-    bearish = price < day_open and price < previous_close
-    state = "BULLISH" if bullish else "BEARISH" if bearish else "MIXED"
-    css = "green" if bullish else "red" if bearish else "mixed"
+        breadth_label, breadth_css = "MARKET NOT OPEN", "neutral"
+    elif market_closed:
+        breadth_label, breadth_css = "MARKET CLOSED", "neutral"
+    elif data_error:
+        breadth_label, breadth_css = "DATA UNAVAILABLE", "neutral"
+    else:
+        breadth_label = breadth["overall"]
+        breadth_css = "green" if breadth_label == "BUY" else "red" if breadth_label == "SELL" else "mixed"
     cards.append(
-        f'<div class="index-card {css}">'
-        f'<div class="index-name">{name}</div>'
-        f'<div class="index-price">{price:,.2f}</div>'
-        f'<div class="index-state {css}">{state}</div>'
-        f'<div class="index-meta">Open {day_open:,.2f} · Prev {previous_close:,.2f}</div>'
-        '</div>'
+        f'<div class="index-card {breadth_css}">'
+        '<div class="index-name">OVERALL MARKET DIRECTION</div>'
+        f'<div class="index-price">{breadth_label}</div>'
+        '<div class="index-state neutral">5-INDEX BREADTH</div>'
+        f'<div class="index-meta">BUY {sum(v == "BUY" for v in breadth["states"].values())} · '
+        f'SELL {sum(v == "SELL" for v in breadth["states"].values())} · '
+        f'MIXED {sum(v == "MIXED" for v in breadth["states"].values())}</div></div>'
     )
+    st.markdown('<div class="index-grid">' + "".join(cards) + '</div>', unsafe_allow_html=True)
+    if data_error:
+        st.caption("Market data unavailable. Please check the Dhan connection.")
 
-breadth = calculate_manual_market_breadth(card_data)
-if market_preopen:
-    breadth_label, breadth_css = "MARKET NOT OPEN", "neutral"
-elif market_closed:
-    breadth_label, breadth_css = "MARKET CLOSED", "neutral"
-elif data_error:
-    breadth_label, breadth_css = "DATA UNAVAILABLE", "neutral"
-else:
-    breadth_label = breadth["overall"]
-    breadth_css = "green" if breadth_label == "BUY" else "red" if breadth_label == "SELL" else "mixed"
-cards.append(
-    f'<div class="index-card {breadth_css}">'
-    '<div class="index-name">OVERALL MARKET DIRECTION</div>'
-    f'<div class="index-price">{breadth_label}</div>'
-    '<div class="index-state neutral">5-INDEX BREADTH</div>'
-    f'<div class="index-meta">BUY {sum(v == "BUY" for v in breadth["states"].values())} · '
-    f'SELL {sum(v == "SELL" for v in breadth["states"].values())} · '
-    f'MIXED {sum(v == "MIXED" for v in breadth["states"].values())}</div></div>'
-)
-st.markdown('<div class="index-grid">' + "".join(cards) + '</div>', unsafe_allow_html=True)
-if data_error:
-    st.caption("Market data unavailable. Please check the Dhan connection.")
+render_market_cards()
 
 # Manual direction selection: no automatic generator or technical-analysis filters.
 st.divider()
