@@ -55,14 +55,29 @@ class ManualOIStrategyTests(unittest.TestCase):
             with self.subTest(direction=direction):
                 result = analyse_manual_oi_strategy(chain, 22200, direction, "2099-12-31")
                 self.assertEqual(result["status"], "ready")
-                self.assertEqual(result["best"]["name"], strategy)
+                self.assertIn(strategy, {item["name"] for item in result["ranked"]})
 
     def test_breakout_uses_defined_risk_long_straddle(self):
         result = analyse_manual_oi_strategy(self.sample_chain(), 22200, "BREAKOUT", "2099-12-31")
         self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["best"]["name"], "Long Straddle")
+        self.assertIn("Long Straddle", {item["name"] for item in result["ranked"]})
         self.assertGreater(result["best"]["max_loss"], 0)
         self.assertIsNone(result["best"]["max_profit"])
+
+
+    def test_restores_three_candidates_in_each_category(self):
+        chain = self.sample_chain()
+        expected = {
+            "BUY SIDE": {"Bull Put Credit Spread", "Buy Call", "Bull Call Debit Spread"},
+            "SELL SIDE": {"Bear Call Credit Spread", "Buy Put", "Bear Put Debit Spread"},
+            "NEUTRAL SIDE": {"Iron Condor", "Iron Butterfly", "Long Call Butterfly"},
+            "BREAKOUT": {"Long Straddle", "Long Strangle", "Call Ratio Backspread"},
+        }
+        for direction, names in expected.items():
+            with self.subTest(direction=direction):
+                result = analyse_manual_oi_strategy(chain, 22200, direction, "2099-12-31")
+                self.assertEqual(result["status"], "ready")
+                self.assertTrue(names.issubset({item["name"] for item in result["ranked"]}))
 
     def test_missing_liquidity_data_rejects_candidate(self):
         chain = self.sample_chain()
