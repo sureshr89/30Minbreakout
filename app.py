@@ -281,7 +281,7 @@ elif not market_closed and now_ist.weekday() < 5 and market_minutes >= 14 * 60:
     st.warning("NO NEW ENTRIES after 2:00 PM IST. Review and manage any existing positions.")
 analysis_due = now_ist.weekday() < 5 and market_minutes >= 570 and market_minutes <= 920
 analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
-if (not market_preopen and not market_weekend) and (analysis_due or manual_refresh) and (
+if (not market_preopen and not market_closed) and (analysis_due or manual_refresh) and (
     manual_refresh
     or st.session_state.get("option_analysis_slot") != analysis_slot
     or time.time() - st.session_state.get("option_analysis_at", 0) >= 180
