@@ -311,23 +311,26 @@ st.markdown("""
 @media(max-width:700px) { .combo-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 </style>
 """, unsafe_allow_html=True)
-st.markdown(
-    f'<div class="market-index-card {card_css}" style="margin-top:10px;min-height:0">'
-    '<div class="market-index-name">ALL FIVE INDICES + INDIA VIX · LIVE COMBINATION</div>'
-    '<div class="combo-summary">'
-    f'<div><div class="market-index-name">FIVE-INDEX ALIGNMENT</div><div class="market-index-price" style="font-size:1.05rem">{all_indices_signal}</div></div>'
-    f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.05rem">{vix_direction}</div></div>'
-    f'<div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.05rem">{card_signal}</div></div>'
-    '</div>'
-    f'<div style="margin-top:12px"><div class="market-index-name">MARKET CONDITION</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_condition)}</div></div>'
-    f'<div style="margin-top:10px"><div class="market-index-name">SUITABLE OPTIONS STRATEGIES</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_strategies)}</div></div>'
-    '<div class="combo-table-wrap"><table class="combo-table">'
-    '<thead><tr><th>#</th><th>Indices</th><th>VIX</th><th>Final signal</th><th>Market condition</th><th>Suitable options strategies</th></tr></thead>'
-    '<tbody>' + "".join(table_rows) + '</tbody></table></div>'
-    '<div class="market-index-meta">The highlighted row is the current live combination. BUY/SELL index alignment requires all five indices to agree; no majority signal is used.</div>'
-    '</div>',
-    unsafe_allow_html=True
-)
+card_seventh_html = f"""
+<div class="market-index-card {card_css}" style="margin-top:10px;min-height:0">
+  <div class="market-index-name">ALL FIVE INDICES + INDIA VIX · LIVE COMBINATION</div>
+  <div class="combo-summary">
+    <div><div class="market-index-name">FIVE-INDEX ALIGNMENT</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(all_indices_signal)}</div></div>
+    <div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(vix_direction)}</div></div>
+    <div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.05rem">{_html_escape(card_signal)}</div></div>
+  </div>
+  <div style="margin-top:12px"><div class="market-index-name">MARKET CONDITION</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_condition)}</div></div>
+  <div style="margin-top:10px"><div class="market-index-name">SUITABLE OPTIONS STRATEGIES</div><div style="font-weight:800;margin-top:5px">{_html_escape(card_strategies)}</div></div>
+  <div class="combo-table-wrap">
+    <table class="combo-table">
+      <thead><tr><th>#</th><th>Indices</th><th>VIX</th><th>Final signal</th><th>Market condition</th><th>Suitable options strategies</th></tr></thead>
+      <tbody>{''.join(table_rows)}</tbody>
+    </table>
+  </div>
+  <div class="market-index-meta">The highlighted row is the current live combination. BUY/SELL index alignment requires all five indices to agree; no majority signal is used.</div>
+</div>
+"""
+st.markdown(card_seventh_html, unsafe_allow_html=True)
 
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
