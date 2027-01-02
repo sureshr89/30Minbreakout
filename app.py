@@ -12,6 +12,10 @@ from dhan_client import fetch_minutes
 from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain
 
 IST = ZoneInfo("Asia/Kolkata")
+now_ist = datetime.now(IST)
+market_minutes_now = now_ist.hour * 60 + now_ist.minute
+market_preopen = now_ist.weekday() < 5 and market_minutes_now < (9 * 60 + 15)
+market_weekend = now_ist.weekday() >= 5
 
 st.set_page_config(page_title="NIFTY Signal Pro", page_icon="📈", layout="wide")
 st.markdown("""
@@ -53,6 +57,7 @@ h3 { margin: 0 0 .45rem !important; }
   h3 { margin: 0 0 .35rem !important; }
   [data-testid="stHeadingWithActionElements"]:has(h3) { margin-top: 0 !important; padding-top: 0 !important; }
   .market-index-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .live-combo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .market-index-card { padding: 9px 8px; min-height: 92px; border-radius: 10px; }
   .market-index-name { font-size: .67rem; }
   .market-index-price { font-size: 1.05rem; margin: 5px 0 3px; }
@@ -66,7 +71,11 @@ st.title("📈 NIFTY SIGNAL PRO")
 st_autorefresh(interval=60_000, key="index_cards_auto_refresh")
 manual_refresh = st.button("🔄 Refresh now · Recalculate strategy & strikes", type="primary", use_container_width=True)
 
-if manual_refresh or "market_cards_data" not in st.session_state or time.time() - st.session_state.get("market_cards_at", 0) >= 60:
+if market_preopen or market_weekend:
+    # Do not request or classify live signals before the regular session opens.
+    st.session_state.market_cards_data = {}
+    st.session_state.market_cards_error = None
+elif manual_refresh or "market_cards_data" not in st.session_state or time.time() - st.session_state.get("market_cards_at", 0) >= 60:
     try:
         dhan = connect()
         st.session_state.market_cards_data = get_index_card_data(dhan)
@@ -116,12 +125,12 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
         else:
             card_html.append(
                 '<div class="market-index-card"><div class="market-index-name">INDIA VIX</div>'
-                '<div class="market-index-neutral">DATA UNAVAILABLE</div></div>')
+                f'<div class="market-index-neutral">{ "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED" if market_weekend else "DATA UNAVAILABLE" }</div></div>')
         continue
     if item.get("error") or not item:
         card_html.append(
             f'<div class="market-index-card"><div class="market-index-name">{label}</div>'
-            '<div class="market-index-neutral">DATA UNAVAILABLE</div></div>')
+            f'<div class="market-index-neutral">{ "MARKET NOT OPEN" if market_preopen else "MARKET CLOSED" if market_weekend else "DATA UNAVAILABLE" }</div></div>')
         continue
     price = float(item["price"])
     day_open = float(item["today_open"])
@@ -157,7 +166,12 @@ for combo_name in combo_labels:
     combo_price, combo_open, combo_prev = (float(combo_row["price"]), float(combo_row["today_open"]), float(combo_row["previous_close"]))
     combo_states[combo_name] = "BUY" if combo_price > combo_open and combo_price > combo_prev else "SELL" if combo_price < combo_open and combo_price < combo_prev else "MIXED"
 combo_vix_state = "FALLING" if vix_filter_available and vix_value < vix_open and vix_value < vix_previous_close else "RISING" if vix_filter_available and vix_value > vix_open and vix_value > vix_previous_close else "MIXED" if vix_filter_available else "UNAVAILABLE"
-if not combo_complete or combo_vix_state == "UNAVAILABLE":
+if market_preopen or market_weekend:
+    combo_index_signal = "NOT OPEN" if market_preopen else "CLOSED"
+    combo_vix_state = "NOT OPEN" if market_preopen else "CLOSED"
+    combo_direction = "UNAVAILABLE"
+    combo_css = "mixed"
+elif not combo_complete or combo_vix_state == "UNAVAILABLE":
     combo_direction, combo_css = "DATA UNAVAILABLE", "mixed"
 elif all(v == "BUY" for v in combo_states.values()) and combo_vix_state == "FALLING":
     combo_direction, combo_css = "BUY", "green"
@@ -215,11 +229,15 @@ combo_condition_map = {
     ("SELL", "MIXED"): "BEARISH BIAS — WAIT",
     ("SELL", "RISING"): "STRONG BEARISH TREND",
 }
-combo_condition = combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE")
+combo_condition = ("MARKET NOT OPEN" if market_preopen else
+                   "MARKET CLOSED" if market_weekend else
+                   combo_condition_map.get((combo_index_signal, combo_vix_state), "DATA INCOMPLETE"))
+if market_preopen or market_weekend:
+    combo_direction = "UNAVAILABLE"
 st.markdown(
     f'<div class="market-index-card {combo_css}" style="margin-top:10px;min-height:0">'
     '<div class="market-index-name">ALL INDICES + INDIA VIX · LIVE COMBINATION</div>'
-    '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px">'
+    '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px" class="live-combo-grid">'
     f'<div><div class="market-index-name">INDICES</div><div class="market-index-price" style="font-size:1.2rem">{combo_index_signal}</div></div>'
     f'<div><div class="market-index-name">INDIA VIX</div><div class="market-index-price" style="font-size:1.2rem">{combo_vix_state}</div></div>'
     f'<div><div class="market-index-name">FINAL SIGNAL</div><div class="market-index-price" style="font-size:1.2rem">{combo_direction}</div></div>'
