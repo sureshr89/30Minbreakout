@@ -605,7 +605,7 @@ if opt:
                 max_loss = width + net_debit
                 metrics = {"net_debit":net_debit, "max_loss":max_loss, "max_profit":max_profit,
                            "breakeven":2 * long["strike"] - short["strike"] - net_debit,
-                           "upper_be":short["strike"] - net_debit}
+                           "upper_be":short["strike"] + net_debit}
                 name = "Put Ratio Backspread (1:2)"
                 reason = "Sell 1 nearer-OTM put and buy 2 farther-OTM puts. Maximum downside payoff is capped by the underlying reaching zero; verify the calculated worst-case loss."
             legs = [dict(short, quantity=1), dict(long, quantity=2)]
@@ -625,9 +625,9 @@ if opt:
             if debit <= 0 or debit >= min(lower_width,upper_width): return
             legs = [dict(lower,quantity=1),dict(middle,role="short",quantity=2),dict(upper,quantity=1)]
             metrics = {"net_debit":debit,"max_loss":debit,
-                       "max_profit":min(lower_width,upper_width)-debit,
+                       "max_profit":lower_width-debit,
                        "breakeven":lower["strike"]+debit,
-                       "upper_be":upper["strike"]-debit}
+                       "upper_be":middle["strike"]+lower_width-debit}
             add_strategy("Long Call Butterfly (1:2:1)", legs, metrics,
                          "Buy 1 lower-strike call, sell 2 middle-strike calls and buy 1 higher-strike call. Same expiry, near-symmetric wings and defined debit risk.", "debit")
 
