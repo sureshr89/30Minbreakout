@@ -34,12 +34,12 @@ class ManualOIStrategyTests(unittest.TestCase):
             rows.append({
                 "Strike": strike,
                 "CE OI": 10000 - abs(strike - 22300) * 2, "CE Prev OI": 9000,
-                "CE Vol": 1000, "CE IV": 15, "CE LTP": max(20, 180 - distance / 4),
-                "CE Bid": max(19, 179 - distance / 4), "CE Ask": max(21, 181 - distance / 4),
+                "CE Vol": 1000, "CE IV": 15, "CE LTP": 180 - (strike - 22200) * 0.2,
+                "CE Bid": 179 - (strike - 22200) * 0.2, "CE Ask": 181 - (strike - 22200) * 0.2,
                 "CE Bid Qty": 100, "CE Ask Qty": 100,
                 "PE OI": 10000 - abs(strike - 22100) * 2, "PE Prev OI": 9000,
-                "PE Vol": 1000, "PE IV": 15, "PE LTP": max(20, 180 - distance / 4),
-                "PE Bid": max(19, 179 - distance / 4), "PE Ask": max(21, 181 - distance / 4),
+                "PE Vol": 1000, "PE IV": 15, "PE LTP": 180 + (strike - 22200) * 0.2,
+                "PE Bid": 179 + (strike - 22200) * 0.2, "PE Ask": 181 + (strike - 22200) * 0.2,
                 "PE Bid Qty": 100, "PE Ask Qty": 100,
             })
         return pd.DataFrame(rows)
@@ -55,20 +55,38 @@ class ManualOIStrategyTests(unittest.TestCase):
             with self.subTest(direction=direction):
                 result = analyse_manual_oi_strategy(chain, 22200, direction, "2099-12-31")
                 self.assertEqual(result["status"], "ready")
-                self.assertEqual(result["best"]["name"], strategy)
+                self.assertIn(strategy, {item["name"] for item in result["ranked"]})
 
     def test_breakout_uses_defined_risk_long_straddle(self):
         result = analyse_manual_oi_strategy(self.sample_chain(), 22200, "BREAKOUT", "2099-12-31")
         self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["best"]["name"], "Long Straddle")
+        self.assertIn("Long Straddle", {item["name"] for item in result["ranked"]})
         self.assertGreater(result["best"]["max_loss"], 0)
         self.assertIsNone(result["best"]["max_profit"])
+
+
+    def test_restores_three_candidates_in_each_category(self):
+        chain = self.sample_chain()
+        expected = {
+            "BUY SIDE": {"Bull Put Credit Spread", "Buy Call", "Bull Call Debit Spread"},
+            "SELL SIDE": {"Bear Call Credit Spread", "Buy Put", "Bear Put Debit Spread"},
+            "NEUTRAL SIDE": {"Iron Condor", "Iron Butterfly", "Long Call Butterfly"},
+            "BREAKOUT": {"Long Straddle", "Long Strangle", "Call Ratio Backspread"},
+        }
+        for direction, names in expected.items():
+            with self.subTest(direction=direction):
+                result = analyse_manual_oi_strategy(chain, 22200, direction, "2099-12-31")
+                self.assertEqual(result["status"], "ready")
+                self.assertTrue(names.issubset({item["name"] for item in result["ranked"]}))
 
     def test_missing_liquidity_data_rejects_candidate(self):
         chain = self.sample_chain()
         chain.loc[chain["Strike"] == 22200, "CE Bid Qty"] = None
         result = analyse_manual_oi_strategy(chain, 22200, "BREAKOUT", "2099-12-31")
-        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["status"], "ready")
+        names = {item["name"] for item in result["ranked"]}
+        self.assertNotIn("Long Straddle", names)
+        self.assertNotIn("Long Call", names)
 
     def test_missing_iv_does_not_invent_pop(self):
         chain = self.sample_chain()
