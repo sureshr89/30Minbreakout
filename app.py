@@ -9,7 +9,7 @@ from streamlit_autorefresh import st_autorefresh
 from dhan_client import connect
 from market_cards import get_index_card_data
 from dhan_client import fetch_minutes
-from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future
+from options_dashboard import INDEXES, get_expiries, select_option_expiry, get_chain, analyse_chain, resolve_near_future, enrich_option_chain_snapshot
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -348,7 +348,7 @@ st.markdown(card_seventh_html, unsafe_allow_html=True)
 if st.session_state.get("market_cards_error"):
     st.caption("Dhan data connection issue: " + st.session_state.market_cards_error)
 
-st.caption("Auto-refreshes every 3 minutes · Data source: Dhan")
+st.caption("Indices, India VIX and NIFTY option-chain/OI snapshots refresh on one 3-minute cycle · Data source: Dhan")
 
 # NIFTY CE/PE master analysis. The 9:30 pass is preliminary; 10:00 is the
 # primary confirmation pass. Dhan previous_oi is a prior-session reference,
@@ -364,7 +364,7 @@ analysis_slot = "10:00 MAIN" if market_minutes >= 600 else "09:30 PRELIMINARY"
 if (not market_preopen and not market_closed) and (analysis_due or manual_refresh) and (
     manual_refresh
     or st.session_state.get("option_analysis_slot") != analysis_slot
-    or time.time() - st.session_state.get("option_analysis_at", 0) >= 60
+    or time.time() - st.session_state.get("option_analysis_at", 0) >= 180
 ):
     try:
         dhan = connect()
@@ -372,10 +372,28 @@ if (not market_preopen and not market_closed) and (analysis_due or manual_refres
         expiries = get_expiries(dhan, cfg)
         expiry = select_option_expiry(expiries)
         chain, chain_spot = get_chain(dhan, cfg, expiry)
+        snapshot_key = f"{now_ist.date().isoformat()}:{expiry}"
+        previous_snapshot = st.session_state.get("option_oi_snapshot")
+        previous_snapshot_key = st.session_state.get("option_oi_snapshot_key")
+        previous_context = st.session_state.get("option_chain_context")
+        if previous_snapshot_key != snapshot_key:
+            previous_snapshot = None
+            previous_context = None
+        chain, chain_context = enrich_option_chain_snapshot(
+            chain, chain_spot, previous_snapshot, previous_context
+        )
         spot_row = {"symbol":"NIFTY", "security_id":"13", "exchange_segment":"IDX_I",
                     "instrument_type":"INDEX", "kind":"INDEX", "lot_size":1}
         spot_candles = fetch_minutes(dhan, spot_row, lookback_days=3)
         analysis = analyse_chain(chain, chain_spot, spot_candles)
+        analysis.update(chain_context)
+        st.session_state.option_oi_snapshot = chain[["Strike", "CE OI", "PE OI"]].copy()
+        st.session_state.option_oi_snapshot_key = snapshot_key
+        st.session_state.option_chain_context = {
+            "spot": chain_context.get("snapshot_spot"),
+            "atm_iv": chain_context.get("atm_iv"),
+            "atm_straddle": chain_context.get("atm_straddle"),
+        }
         st.session_state.option_analysis = analysis
         st.session_state.option_chain_master = chain
         st.session_state.option_analysis_fetched_at = time.time()
@@ -452,9 +470,9 @@ def build_credit_strategy(legs):
 
 opt = st.session_state.get("option_analysis")
 option_age_seconds = (time.time() - st.session_state.get("option_analysis_fetched_at", 0)) if opt else None
-if opt and (option_age_seconds is None or option_age_seconds > 90):
+if opt and (option_age_seconds is None or option_age_seconds > 210):
     opt = None
-    st.warning("Strategy signal hidden: option-chain/market analysis is older than 90 seconds. Press Refresh for fresh data.")
+    st.warning("Strategy signal hidden: option-chain/market analysis is older than 210 seconds. Press Refresh for fresh data.")
 if opt:
     sig = opt.get("signal", "WAIT")
     market_data = st.session_state.get("market_cards_data", {})
@@ -565,7 +583,7 @@ if opt:
     spot_ema_ok_bear = spot_trend == "BEARISH" and spot_price is not None and spot_vwap is not None and spot_price < spot_vwap
     market_cards_age = time.time() - st.session_state.get("market_cards_at", 0)
     market_cards_fresh = market_cards_age <= 200
-    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 90
+    option_data_fresh = option_age_seconds is not None and option_age_seconds <= 210
     # Enforce the nine-combination matrix: only BUY+FALLING VIX and
     # SELL+RISING VIX can produce directional strategies. Mixed combinations
     # remain non-directional regardless of futures/spot confirmation.
@@ -636,6 +654,24 @@ if opt:
         sell_legs = candidate if all(candidate) else []
     strategy_metrics = build_credit_strategy(sell_legs) if sell_legs else None
     st.info("NIFTY FUTURES ENTRY FILTER: " + future_confirm_signal + " · " + future_confirm_reason)
+    pcr_label = ("Bullish context (>1.10)" if opt.get("pcr") is not None and opt["pcr"] > 1.10
+                 else "Bearish context (<0.70)" if opt.get("pcr") is not None and opt["pcr"] < 0.70
+                 else "Neutral / mixed (0.70–1.10)" if opt.get("pcr") is not None
+                 else "Unavailable")
+    st.caption(
+        f"OPTION CHAIN · PCR {opt.get('pcr'):.2f} ({pcr_label}) · "
+        f"ATM IV {opt.get('atm_iv') if opt.get('atm_iv') is not None else '—'} "
+        f"({opt.get('atm_iv_direction', 'UNAVAILABLE')}) · "
+        f"ATM straddle {opt.get('atm_straddle') if opt.get('atm_straddle') is not None else '—'} "
+        f"({opt.get('atm_straddle_direction', 'UNAVAILABLE')})"
+        if opt.get("pcr") is not None else
+        "OPTION CHAIN · PCR unavailable · ATM IV/straddle context shown only when Dhan supplies valid quotes."
+    )
+    st.caption(
+        f"INTRADAY OPTION OI · CE change {opt.get('intraday_ce_oi_change') if opt.get('intraday_ce_oi_change') is not None else '—'} · "
+        f"PE change {opt.get('intraday_pe_oi_change') if opt.get('intraday_pe_oi_change') is not None else '—'} · "
+        f"{opt.get('option_snapshot_read', 'Snapshot comparison unavailable')}"
+    )
     st.markdown(
         f'<div class="market-index-card" style="margin-top:10px;border:1.5px solid {signal_color};">'
         f'<div class="market-index-name">NIFTY OPTION SELLING SIGNAL · {st.session_state.get("option_analysis_slot","ANALYSIS")}</div>'

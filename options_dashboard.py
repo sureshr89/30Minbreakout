@@ -121,6 +121,57 @@ def get_chain(dhan, cfg, expiry):
     spot = data.get("last_price") or data.get("underlying_ltp") or data.get("underlying_price")
     return df, (float(spot) if spot is not None else None)
 
+
+def enrich_option_chain_snapshot(chain, spot, previous_snapshot=None, previous_context=None):
+    """Add strike-wise intraday OI deltas and ATM volatility/straddle context."""
+    x = chain.copy()
+    for col in ("CE OI", "PE OI", "CE IV", "PE IV", "CE LTP", "PE LTP"):
+        if col not in x:
+            x[col] = float("nan")
+        x[col] = pd.to_numeric(x[col], errors="coerce")
+    x["CE Intraday OI Change"] = float("nan")
+    x["PE Intraday OI Change"] = float("nan")
+    matched = False
+    if isinstance(previous_snapshot, pd.DataFrame) and not previous_snapshot.empty:
+        prev = previous_snapshot.copy()
+        if {"Strike", "CE OI", "PE OI"}.issubset(prev.columns):
+            prev = prev.drop_duplicates("Strike").set_index("Strike")
+            current = x.set_index("Strike")
+            common = current.index.intersection(prev.index)
+            if len(common):
+                current.loc[common, "CE Intraday OI Change"] = current.loc[common, "CE OI"] - prev.loc[common, "CE OI"]
+                current.loc[common, "PE Intraday OI Change"] = current.loc[common, "PE OI"] - prev.loc[common, "PE OI"]
+                x = current.reset_index()
+                matched = bool(x[["CE Intraday OI Change", "PE Intraday OI Change"]].dropna(how="any").shape[0])
+    atm_iv = atm_straddle = None
+    if spot is not None and pd.notna(spot) and float(spot) > 0 and not x.empty:
+        idx = (x["Strike"] - float(spot)).abs().idxmin()
+        row = x.loc[idx]
+        ivs = [v for v in (row.get("CE IV"), row.get("PE IV")) if pd.notna(v) and v > 0]
+        atm_iv = float(sum(ivs) / len(ivs)) if ivs else None
+        premiums = [v for v in (row.get("CE LTP"), row.get("PE LTP")) if pd.notna(v) and v >= 0]
+        atm_straddle = float(sum(premiums)) if len(premiums) == 2 else None
+    prior_spot = (previous_context or {}).get("spot") if previous_context else None
+    prior_iv = (previous_context or {}).get("atm_iv") if previous_context else None
+    prior_straddle = (previous_context or {}).get("atm_straddle") if previous_context else None
+    price_change = float(spot) - float(prior_spot) if spot is not None and prior_spot else None
+    iv_change = atm_iv - float(prior_iv) if atm_iv is not None and prior_iv is not None else None
+    straddle_change = atm_straddle - float(prior_straddle) if atm_straddle is not None and prior_straddle is not None else None
+    return x, {
+        "intraday_option_oi_available": matched,
+        "intraday_ce_oi_change": float(x["CE Intraday OI Change"].sum()) if matched else None,
+        "intraday_pe_oi_change": float(x["PE Intraday OI Change"].sum()) if matched else None,
+        "atm_iv": atm_iv, "atm_straddle": atm_straddle,
+        "atm_iv_change": iv_change, "atm_straddle_change": straddle_change,
+        "snapshot_spot": float(spot) if spot is not None else None,
+        "option_snapshot_read": "Strike-wise OI delta is available versus the prior successful same-session snapshot." if matched else "First successful snapshot for this session/expiry; intraday option OI delta will be available after the next successful refresh.",
+        "volatility_read": "ATM IV and ATM straddle changes are measured against the prior successful snapshot." if iv_change is not None and straddle_change is not None else "ATM IV/straddle baseline is being established; no trend is inferred yet.",
+        "atm_iv_direction": "RISING" if iv_change is not None and iv_change > 0 else "FALLING" if iv_change is not None and iv_change < 0 else "UNCHANGED / UNAVAILABLE",
+        "atm_straddle_direction": "RISING" if straddle_change is not None and straddle_change > 0 else "FALLING" if straddle_change is not None and straddle_change < 0 else "UNCHANGED / UNAVAILABLE",
+        "spot_snapshot_change": price_change,
+    }
+
+
 def analyse_chain(df, spot, spot_candles):
     """Conservative NIFTY signal engine using completed 5-minute candles.
 
@@ -208,25 +259,34 @@ def analyse_chain(df, spot, spot_candles):
 
     price_up = completed_count >= 2 and float(bars["close"].iloc[-1]) > float(bars["close"].iloc[-2])
     price_down = completed_count >= 2 and float(bars["close"].iloc[-1]) < float(bars["close"].iloc[-2])
-    bull_oi = pe_change > 0 and pe_change > ce_change
-    bear_oi = ce_change > 0 and ce_change > pe_change
-    oi_read = (
-        "Price rising; nearby PE OI exceeds CE OI change versus the previous-session reference. This is positioning context, not live intraday buildup."
-        if price_up and bull_oi else
-        "Price falling; nearby CE OI exceeds PE OI change versus the previous-session reference. This is positioning context, not live intraday buildup."
-        if price_down and bear_oi else
-        "Mixed price/OI positioning. Dhan previous_oi is a previous-session reference, not live intraday OI history."
+    intraday_oi_available = bool(
+        "CE Intraday OI Change" in x and "PE Intraday OI Change" in x
+        and x[["CE Intraday OI Change", "PE Intraday OI Change"]].dropna(how="any").shape[0] > 0
     )
+    if intraday_oi_available:
+        near_ce_intraday = float(pd.to_numeric(near["CE Intraday OI Change"], errors="coerce").fillna(0).sum())
+        near_pe_intraday = float(pd.to_numeric(near["PE Intraday OI Change"], errors="coerce").fillna(0).sum())
+        bull_oi = near_pe_intraday > 0 and near_pe_intraday > near_ce_intraday
+        bear_oi = near_ce_intraday > 0 and near_ce_intraday > near_pe_intraday
+        oi_read = ("Nearby PE OI added more than CE OI since the prior successful snapshot."
+                   if price_up and bull_oi else
+                   "Nearby CE OI added more than PE OI since the prior successful snapshot."
+                   if price_down and bear_oi else
+                   "Strike-wise intraday OI change is mixed or does not confirm price direction.")
+    else:
+        near_ce_intraday = near_pe_intraday = None
+        bull_oi = bear_oi = False
+        oi_read = "Intraday option OI baseline unavailable; waiting for a second successful same-session snapshot."
 
-    # Require adequate history, fresh spot candles, and usable previous-session OI fields.
-    oi_reference_available = bool((x["CE Prev OI"] > 0).any() and (x["PE Prev OI"] > 0).any())
+    # Require completed price history and a real intraday option-OI comparison.
+    oi_reference_available = intraday_oi_available
     enough = (completed_count >= 25 and atr is not None and vwap is not None
               and pcr is not None and data_fresh and oi_reference_available)
     bull = {
         "above VWAP": latest_close is not None and vwap is not None and latest_close > vwap,
         "5m EMA trend up": ema_fast is not None and ema_slow is not None and ema_fast > ema_slow,
         "two-close breakout": bull_break,
-        "PCR supportive": pcr is not None and pcr >= 1.00,
+        "PCR supportive": pcr is not None and pcr > 1.10,
         "volume expansion": volume_ok,
         "PE-side positioning": bull_oi,
     }
@@ -234,7 +294,7 @@ def analyse_chain(df, spot, spot_candles):
         "below VWAP": latest_close is not None and vwap is not None and latest_close < vwap,
         "5m EMA trend down": ema_fast is not None and ema_slow is not None and ema_fast < ema_slow,
         "two-close breakdown": bear_break,
-        "PCR supportive": pcr is not None and pcr <= 0.90,
+        "PCR supportive": pcr is not None and pcr < 0.70,
         "volume expansion": volume_ok,
         "CE-side positioning": bear_oi,
     }
@@ -277,7 +337,7 @@ def analyse_chain(df, spot, spot_candles):
         "bull_score": bs, "bear_score": rs, "trend": trend, "recent_high": recent_high,
         "recent_low": recent_low, "atr": atr, "completed_5m_bars": completed_count,
         "volume_ratio": volume_ratio, "data_fresh": data_fresh, "last_candle_age_seconds": last_candle_age_seconds,
-        "oi_reference_available": oi_reference_available, "bull_checks": bull, "bear_checks": bear
+        "oi_reference_available": oi_reference_available, "intraday_ce_oi_change": near_ce_intraday, "intraday_pe_oi_change": near_pe_intraday, "bull_checks": bull, "bear_checks": bear
     }
 
 
