@@ -8,7 +8,7 @@ INDEX_CARDS = [
     ("BANK NIFTY", "BANKNIFTY", "NSE"),
     ("SENSEX", "SENSEX", "BSE"),
     ("FIN NIFTY", "FINNIFTY", "NSE"),
-    ("MIDCAP NIFTY", "MIDCPNIFTY", "NSE"),
+    ("NIFTY MIDCAP 150", "NIFTY MIDCAP 150", "NSE"),
     ("INDIA VIX", "INDIA VIX", "NSE"),
 ]
 
@@ -22,6 +22,8 @@ def resolve_index_rows():
         raise RuntimeError("Dhan index master fields missing: " + ", ".join(sorted(missing)))
     for col in ("SEM_EXM_EXCH_ID", "SEM_SEGMENT", "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"):
         master[col] = master[col].fillna("").astype(str).str.upper().str.strip()
+    if "SEM_CUSTOM_SYMBOL" in master.columns:
+        master["SEM_CUSTOM_SYMBOL"] = master["SEM_CUSTOM_SYMBOL"].fillna("").astype(str).str.upper().str.strip()
     indices = master[(master["SEM_SEGMENT"] == "I") &
                      (master["SEM_INSTRUMENT_NAME"] == "INDEX")]
     resolved = {}
@@ -33,6 +35,15 @@ def resolve_index_rows():
             symbol_values = indices["SEM_TRADING_SYMBOL"].astype(str).str.upper().str.replace(" ", "", regex=False)
             matches = indices[(indices["SEM_EXM_EXCH_ID"] == exchange) &
                               (symbol_values == "INDIAVIX")]
+        if label == "NIFTY MIDCAP 150" and matches.empty:
+            # Match the exact index name in either Dhan trading or custom symbol;
+            # never fall back to MIDCPNIFTY (Nifty Midcap Select).
+            normalize = lambda values: values.astype(str).str.upper().str.replace(r"[^A-Z0-9]", "", regex=True)
+            target = "NIFTYMIDCAP150"
+            symbol_values = normalize(indices["SEM_TRADING_SYMBOL"])
+            custom_values = normalize(indices["SEM_CUSTOM_SYMBOL"]) if "SEM_CUSTOM_SYMBOL" in indices.columns else pd.Series("", index=indices.index)
+            matches = indices[(indices["SEM_EXM_EXCH_ID"] == exchange) &
+                              ((symbol_values == target) | (custom_values == target))]
         if len(matches) != 1:
             resolved[label] = None
             continue
