@@ -650,7 +650,6 @@ if opt:
             add_strategy("Bull Call Debit Spread", [long, short_call] if long and short_call else [], debit_metrics,
                          "Defined-risk bullish debit spread; requires both a liquid long call and a farther-OTM short call.", "debit")
             build_ratio_backspread("CE")
-            build_long_call_butterfly()
         elif bearish:
             short = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "short", oi_wall=resistance_now)
             hedge = liquid_option_leg(chain_for_sell, "CE", spot_for_sell, "hedge", beyond_strike=short["strike"]) if short else None
@@ -719,6 +718,7 @@ if opt:
                 butterfly_metrics = build_credit_strategy(butterfly_legs) if butterfly_legs else None
                 add_strategy("Iron Butterfly", butterfly_legs, butterfly_metrics,
                              "ATM call and put are sold with OTM protective wings; all four legs need valid quotes, positive credit and liquidity.", "credit")
+                build_long_call_butterfly()
 
             # Long volatility: buy both sides where the market is mixed and a
             # directional or range-selling setup has not been confirmed.
