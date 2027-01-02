@@ -1017,6 +1017,49 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
             "assumptions": "POP is an IV-implied expiry estimate under a lognormal, zero-drift and constant-volatility model. Not backtested or guaranteed; excludes charges, slippage, IV skew changes and early exits. Values are per underlying unit before lot multiplier."
         })
 
+
+    def option_prices(side, strike):
+        match = x.loc[x["Strike"] == float(strike)]
+        if match.empty:
+            return None
+        row = match.iloc[0]
+        bid, ask = _manual_oi_num(row.get(f"{side} Bid")), _manual_oi_num(row.get(f"{side} Ask"))
+        mid = option_quote(side, strike)
+        return {"bid": bid, "ask": ask, "mid": mid} if mid is not None else None
+
+    def add_long_option(title, side, strike, rationale):
+        q = option_prices(side, strike)
+        if q is None or atm_iv is None:
+            return
+        debit = q["ask"]
+        be = strike + debit if side == "CE" else strike - debit
+        pop = _manual_expiry_pop(float(spot), [be], atm_iv, years)
+        if pop is None:
+            return
+        ranked.append({"name": title, "max_profit": None, "max_loss": debit,
+            "breakevens": [be], "pop_pct": pop * 100, "reward_risk": pop / max(debit, 0.01),
+            "legs_text": f"Buy {side} {strike:.0f} · Maximum debit ≈ {debit:.2f} points",
+            "rationale": rationale + " Long premium only; maximum loss is the premium paid.",
+            "assumptions": "IV-modelled expiry probability; not guaranteed. Excludes charges, slippage and IV changes; per underlying unit. Profit can be substantial; long call upside is theoretically unlimited."})
+
+    def add_debit_spread(title, side, long_k, short_k, rationale):
+        long_q, short_q = option_prices(side, long_k), option_prices(side, short_k)
+        if long_q is None or short_q is None or atm_iv is None:
+            return
+        debit = long_q["ask"] - short_q["bid"]
+        width = abs(short_k - long_k)
+        if debit <= 0 or debit >= width:
+            return
+        be = long_k + debit if side == "CE" else long_k - debit
+        pop = _manual_expiry_pop(float(spot), [be], atm_iv, years)
+        if pop is None:
+            return
+        ranked.append({"name": title, "max_profit": width - debit, "max_loss": debit,
+            "breakevens": [be], "pop_pct": pop * 100, "reward_risk": (width-debit)/debit,
+            "legs_text": f"Buy {side} {long_k:.0f} · Sell {side} {short_k:.0f} · Net debit ≈ {debit:.2f} points",
+            "rationale": rationale + " Both legs are protected; maximum loss is net debit.",
+            "assumptions": "IV-modelled expiry probability; excludes charges, slippage and IV changes; per underlying unit."})
+
     if direction == "BUY SIDE":
         candidates = x[x["Strike"] < float(spot)]
         for _, row in candidates.iterrows():
@@ -1027,6 +1070,10 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
             if idx > 0:
                 add_credit_spread("Bull Put Credit Spread", "PE", k, strikes[idx - 1],
                                   "Manually selected BUY side; short put placed at or below the largest Put OI support.")
+        add_long_option("Buy Call", "CE", atm_strike, "Bullish directional debit strategy.")
+        if atm_strike in strikes and strikes.index(atm_strike) < len(strikes)-1:
+            add_debit_spread("Bull Call Debit Spread", "CE", atm_strike, strikes[strikes.index(atm_strike)+1],
+                             "Bullish defined-risk call debit spread.")
     elif direction == "SELL SIDE":
         candidates = x[x["Strike"] > float(spot)]
         for _, row in candidates.iterrows():
@@ -1037,6 +1084,10 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
             if idx < len(strikes) - 1:
                 add_credit_spread("Bear Call Credit Spread", "CE", k, strikes[idx + 1],
                                   "Manually selected SELL side; short call placed at or above the largest Call OI resistance.")
+        add_long_option("Buy Put", "PE", atm_strike, "Bearish directional debit strategy.")
+        if atm_strike in strikes and strikes.index(atm_strike) > 0:
+            add_debit_spread("Bear Put Debit Spread", "PE", atm_strike, strikes[strikes.index(atm_strike)-1],
+                             "Bearish defined-risk put debit spread.")
     elif direction == "NEUTRAL SIDE":
         puts = x[x["Strike"] < float(spot)].sort_values("Strike", ascending=False)
         calls = x[x["Strike"] > float(spot)].sort_values("Strike")
@@ -1084,6 +1135,41 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
                     "rationale": "Neutral iron condor outside the largest Put and Call OI concentrations.",
                     "assumptions": "POP is IV-implied under a lognormal terminal-price model using constant ATM IV. Excludes charges, slippage, IV skew changes and early exits; per underlying unit."
                 })
+        # Iron Butterfly: short ATM straddle protected by one OTM wing on each side.
+        ai = strikes.index(atm_strike)
+        if 0 < ai < len(strikes)-1:
+            pk, pl, ck, cl = atm_strike, strikes[ai-1], atm_strike, strikes[ai+1]
+            qs = [option_prices("PE", pk), option_prices("PE", pl),
+                  option_prices("CE", ck), option_prices("CE", cl)]
+            if all(q is not None for q in qs):
+                credit = qs[0]["bid"]-qs[1]["ask"]+qs[2]["bid"]-qs[3]["ask"]
+                width = min(pk-pl, cl-ck)
+                loss = width-credit
+                if 0 < credit < width and atm_iv is not None:
+                    bes = [atm_strike-credit, atm_strike+credit]
+                    pop = _manual_expiry_pop(float(spot), bes, atm_iv, years)
+                    if pop is not None:
+                        ranked.append({"name":"Iron Butterfly","max_profit":credit,"max_loss":loss,
+                            "breakevens":bes,"pop_pct":pop*100,"reward_risk":credit/loss,
+                            "legs_text":f"Sell ATM CE/PE {atm_strike:.0f} · Buy PE {pl:.0f} · Buy CE {cl:.0f} · Net credit ≈ {credit:.2f} points",
+                            "rationale":"Defined-risk neutral iron butterfly; both short ATM options have protective wings.",
+                            "assumptions":"IV-modelled expiry probability; excludes charges, slippage and IV changes; per underlying unit."})
+        # Long call butterfly (1:2:1), all legs individually liquidity checked.
+        if 0 < ai < len(strikes)-1:
+            lo, mid, hi = strikes[ai-1], strikes[ai], strikes[ai+1]
+            qs = [option_prices("CE", lo), option_prices("CE", mid), option_prices("CE", hi)]
+            if all(q is not None for q in qs):
+                debit = qs[0]["ask"] + qs[2]["ask"] - 2*qs[1]["bid"]
+                width = min(mid-lo, hi-mid)
+                if 0 < debit < width and atm_iv is not None:
+                    bes = [lo+debit, hi-debit]
+                    pop = _manual_expiry_pop(float(spot), bes, atm_iv, years)
+                    if pop is not None:
+                        ranked.append({"name":"Long Call Butterfly","max_profit":width-debit,"max_loss":debit,
+                            "breakevens":bes,"pop_pct":pop*100,"reward_risk":(width-debit)/debit,
+                            "legs_text":f"Buy CE {lo:.0f} · Sell 2 CE {mid:.0f} · Buy CE {hi:.0f} · Net debit ≈ {debit:.2f} points",
+                            "rationale":"Defined-risk 1:2:1 call butterfly; maximum loss is the debit.",
+                            "assumptions":"IV-modelled expiry probability; excludes charges, slippage and IV changes; per underlying unit."})
     elif direction == "BREAKOUT":
         # Debit-only long straddle: both option legs are bought, so risk is capped at premium paid.
         atm_k = atm_strike
@@ -1116,6 +1202,37 @@ def analyse_manual_oi_strategy(chain, spot, direction, expiry):
                     "legs_text": f"Buy CE {atm_k:.0f} · Buy PE {atm_k:.0f} · Maximum debit ≈ {debit:.2f} points",
                     "rationale": "Debit-only volatility candidate. Both legs are bought; maximum loss is premium paid.",
                     "assumptions": "IV-modelled expiry probability outside breakevens; not a breakout detector or guarantee. Excludes charges, slippage and IV changes. Upside profit is theoretically unlimited."})
+        # Long strangle: buy OTM put and call; both legs must pass liquidity checks.
+        ai = strikes.index(atm_k)
+        if ai > 0 and ai < len(strikes)-1 and atm_iv is not None:
+            pk, ck = strikes[ai-1], strikes[ai+1]
+            pq, cq = option_prices("PE", pk), option_prices("CE", ck)
+            if pq is not None and cq is not None:
+                debit = pq["ask"] + cq["ask"]
+                bes = [pk-debit, ck+debit]
+                pop = _manual_expiry_pop(float(spot), bes, atm_iv, years)
+                if pop is not None:
+                    ranked.append({"name":"Long Strangle","max_profit":None,"max_loss":debit,
+                        "breakevens":bes,"pop_pct":pop*100,"reward_risk":pop/max(debit,0.01),
+                        "legs_text":f"Buy PE {pk:.0f} · Buy CE {ck:.0f} · Maximum debit ≈ {debit:.2f} points",
+                        "rationale":"Debit-only volatility strategy; both OTM options are bought, capping loss at premium paid.",
+                        "assumptions":"IV-modelled expiry probability; excludes charges, slippage and IV changes; per underlying unit."})
+        # Call ratio backspread: sell one nearer call, buy two farther OTM calls.
+        if ai < len(strikes)-2 and atm_iv is not None:
+            sk, lk = strikes[ai+1], strikes[ai+2]
+            sq, lq = option_prices("CE", sk), option_prices("CE", lk)
+            if sq is not None and lq is not None:
+                debit = 2*lq["ask"] - sq["bid"]
+                width = lk-sk
+                if debit > 0:
+                    be = lk + (width + debit)/2
+                    pop = _manual_expiry_pop(float(spot), [be], atm_iv, years)
+                    if pop is not None:
+                        ranked.append({"name":"Call Ratio Backspread","max_profit":None,"max_loss":width+debit,
+                            "breakevens":[be],"pop_pct":pop*100,"reward_risk":pop/max(width+debit,0.01),
+                            "legs_text":f"Sell CE {sk:.0f} · Buy 2 CE {lk:.0f} · Net debit ≈ {debit:.2f} points",
+                            "rationale":"Upside breakout backspread with two long calls against one short call; maximum loss is capped at the middle-strike valley.",
+                            "assumptions":"Expiry payoff approximation; excludes charges, slippage and IV changes; per underlying unit. Upside profit is theoretically unlimited."})
     else:
         return {"status": "unavailable", "reason": "Choose BUY SIDE, SELL SIDE, NEUTRAL SIDE or BREAKOUT."}
 
