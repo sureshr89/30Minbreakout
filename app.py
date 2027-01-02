@@ -64,7 +64,7 @@ h3 { margin: 0 0 .45rem !important; }
 
 st.title("📈 NIFTY SIGNAL PRO")
 st_autorefresh(interval=60_000, key="index_cards_auto_refresh")
-manual_refresh = st.button("🔄 Refresh market analysis & get latest strategy", type="primary", use_container_width=True)
+manual_refresh = st.button("🔄 Refresh now · Recalculate strategy & strikes", type="primary", use_container_width=True)
 
 if manual_refresh or "market_cards_data" not in st.session_state or time.time() - st.session_state.get("market_cards_at", 0) >= 60:
     try:
@@ -84,28 +84,22 @@ card_data = st.session_state.get("market_cards_data", {})
 vix_item = card_data.get("INDIA VIX", {})
 vix_filter_available = bool(vix_item and not vix_item.get("error") and
                             all(k in vix_item for k in ("price", "today_open", "previous_close")))
-vix_selling_ok = False
-vix_filter_state = "VIX DATA UNAVAILABLE — OPTION SELLING BLOCKED"
+vix_filter_state = "VIX DATA UNAVAILABLE"
 if vix_filter_available:
     vix_value = float(vix_item["price"])
     vix_open = float(vix_item["today_open"])
     vix_previous_close = float(vix_item["previous_close"])
-    vix_below_open = vix_value < vix_open
-    vix_below_previous_close = vix_value < vix_previous_close
-    # The existing option-selling filter requires VIX to be below today's open.
-    vix_selling_ok = vix_below_open
-    if vix_below_open and vix_below_previous_close:
-        vix_filter_state, vix_css = "FAVOURABLE — BELOW OPEN & PREVIOUS CLOSE", "green"
-        vix_note = "Volatility is below both references. Selling may be considered after all other checks pass."
-    elif vix_below_open and not vix_below_previous_close:
-        vix_filter_state, vix_css = "POTENTIAL WINDOW — BELOW OPEN, ABOVE PREVIOUS CLOSE", "mixed"
-        vix_note = "VIX is cooling today but remains above yesterday's close. Confirm direction/range and liquidity."
-    elif not vix_below_open and vix_below_previous_close:
-        vix_filter_state, vix_css = "CAUTION — ABOVE OPEN, BELOW PREVIOUS CLOSE", "mixed"
-        vix_note = "VIX is rising today. Fresh credit-spread candidates are paused."
+    vix_rising_now = vix_value > vix_open and vix_value > vix_previous_close
+    vix_falling_now = vix_value < vix_open and vix_value < vix_previous_close
+    if vix_rising_now:
+        vix_filter_state, vix_css = "▲ RISING VOLATILITY", "red"
+        vix_note = "LTP is above today's open and previous close."
+    elif vix_falling_now:
+        vix_filter_state, vix_css = "▼ FALLING VOLATILITY", "green"
+        vix_note = "LTP is below today's open and previous close."
     else:
-        vix_filter_state, vix_css = "AVOID FRESH SELLING — ABOVE BOTH", "red"
-        vix_note = "Volatility is above both references. Wait for VIX to fall below today's open."
+        vix_filter_state, vix_css = "◆ MIXED VOLATILITY", "mixed"
+        vix_note = "LTP is between the two reference conditions."
 else:
     vix_css = ""
 
@@ -115,7 +109,7 @@ for label in ["NIFTY", "BANK NIFTY", "SENSEX", "FIN NIFTY", "NIFTY MIDCAP 150", 
         if vix_filter_available:
             card_html.append(
                 f'<div class="market-index-card {vix_css}">'
-                '<div class="market-index-name">INDIA VIX · SELLING FILTER</div>'
+                '<div class="market-index-name">INDIA VIX · VOLATILITY FILTER</div>'
                 f'<div class="market-index-price">{vix_value:.2f}</div>'
                 f'<div class="market-index-state">{vix_filter_state}</div>'
                 f'<div class="market-index-meta">Open {vix_open:.2f} · Prev {vix_previous_close:.2f}<br>{vix_note}</div></div>')
@@ -445,16 +439,11 @@ if opt:
                          "Defined-risk range strategy; both short strikes sit beyond their OI walls and all four legs pass liquidity checks.", "credit")
             st.caption("Iron Butterfly and Short Strangle are not auto-recommended here: the current selector is designed for OI-wall-separated shorts and does not yet validate a true ATM short straddle or unlimited-risk naked legs.")
 
-        # Keep only the strategy specified by the five-index/VIX matrix.
-        target_strategy = ("Buy Call (CE)" if buy_ce_mode else
-                           "Bull Call Debit Spread" if bull_call_mode else
-                           "Buy Put (PE)" if buy_pe_mode else
-                           "Bear Put Debit Spread" if bear_put_mode else
-                           "Iron Condor" if neutral else None)
-        strategy_menu = [item for item in strategy_menu if item["name"] == target_strategy]
+        # Keep every fully validated candidate for the current confirmed market
+        # regime. Rank candidates instead of forcing one matrix-mapped strategy.
 
-        st.markdown("### ALL STRATEGIES FOR THE CONFIRMED MARKET DIRECTION")
-        st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY price-action signal: {sig}. The matrix-selected strategy must also pass option OI, volume, quote, liquidity and risk checks.")
+        st.markdown("### STRATEGY COMPARISON · ALL QUALIFIED CANDIDATES")
+        st.caption(f"Five-index signal: {five_index_signal} · INDIA VIX: {vix_direction} · NIFTY price-action signal: {sig}. Each candidate is independently checked for option OI, volume, quote quality, liquidity and defined risk. The best eligible candidate is ranked; no trade is forced.")
         if strategy_menu:
             # Best is the highest conservative max-profit/max-loss ratio among
             # eligible defined-risk candidates; tie-break on tighter aggregate spreads.
@@ -507,7 +496,7 @@ if opt:
 elif st.session_state.get("option_analysis_error"):
     st.warning("Option analysis unavailable: " + st.session_state.option_analysis_error)
 else:
-    st.info("NIFTY option-selling analysis starts at 9:30 AM. The 9:30 result is preliminary; the 10:00 result is the main confirmation. Use Refresh to request a fresh analysis when you return late.")
+    st.info("Automatic strategy analysis starts at 9:30 AM (preliminary), with the main analysis from 10:00 AM. Press Refresh now whenever you want a fresh market, option-chain, strategy and strike analysis.")
 
 
 with st.expander("MASTER ANALYSIS · CE & PE OPTION CHAIN", expanded=False):
